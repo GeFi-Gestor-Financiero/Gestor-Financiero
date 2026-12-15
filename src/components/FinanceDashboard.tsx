@@ -1,3 +1,4 @@
+import { useAccountNames } from "../lib/useAccountNames";
 import { writeMessage, isDailyWriteLimit } from "../lib/writeErrors";
 import React, { useState } from "react";
 import {
@@ -107,7 +108,7 @@ export default function Dashboard({
   investments,
   settings,
   save,
-  accounts,
+  accounts: cloudAccounts,
   rows,
   name,
   summary,
@@ -122,6 +123,8 @@ export default function Dashboard({
   editAccount,
   register,
 }: Props) {
+  const names = useAccountNames(ownerId, cloudAccounts, editAccount);
+  const { accounts } = names;
   const [requested, request] = useState(
     () =>
       new URLSearchParams(window.location.search)
@@ -358,7 +361,16 @@ export default function Dashboard({
           )
         )
           throw Error("Ingresá un nombre único.");
-        if (byAccount.get(old.id) !== editing.before || (offsetId && !offset))
+        if (
+          changeAmount &&
+          (names.pending.has(old.id) ||
+            (offset && names.pending.has(offset.id)))
+        )
+          throw Error("Sincronizá el nombre antes de cambiar el saldo.");
+        if (
+          changeAmount &&
+          (byAccount.get(old.id) !== editing.before || (offsetId && !offset))
+        )
           throw Error("Los saldos cambiaron. Volvé a abrir la edición.");
         if (
           offset &&
@@ -382,14 +394,14 @@ export default function Dashboard({
           M("");
           return;
         }
-        await editAccount(
-          old,
-          title,
-          changeAmount,
-          changeAmount ? offset : undefined,
-        );
+        if (changeAmount) await editAccount(old, title, changeAmount, offset);
+        else names.rename(old, title);
         clearDraft(old.id);
-        S("Cuenta actualizada");
+        S(
+          changeAmount
+            ? "Cuenta actualizada"
+            : "Nombre guardado en este dispositivo",
+        );
       } else if (modal === "account") {
         if (
           !title ||
@@ -775,6 +787,35 @@ export default function Dashboard({
                 </div>
               )}
               {primaryError && <p role="alert">{primaryError}</p>}
+              {Array.from(names.pending.values()).map((r) => {
+                const conflict = cloudAccounts.some((a) =>
+                  a.id === r.id
+                    ? a.nombre !== r.original
+                    : a.nombre.trim().toLowerCase() === r.name.toLowerCase(),
+                );
+                return (
+                  <div key={r.id} role="status">
+                    {conflict
+                      ? "Revisá el nombre en conflicto"
+                      : "Nombre pendiente de sincronización"}{" "}
+                    · {r.name}
+                    {names.error(r.id) && <p>{names.error(r.id)}</p>}
+                    {!conflict && (
+                      <button className="link" onClick={names.reload}>
+                        Reintentar
+                      </button>
+                    )}
+                    {(conflict || names.error(r.id) || !navigator.onLine) && (
+                      <button
+                        className="link"
+                        onClick={() => names.discard(r.id)}
+                      >
+                        Descartar cambio local
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
               {accounts.map((a) => (
                 <div key={a.id} className="row account-line">
                   <Wallet />

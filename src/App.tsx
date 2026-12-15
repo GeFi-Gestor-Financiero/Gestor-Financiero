@@ -345,6 +345,13 @@ export default function App() {
   const refs=targets.map(a=>doc(db,'users',user.uid,'accounts',a.id));
   await runTransaction(db,async tx=>{
    const snapshots=await Promise.all(refs.map(ref=>tx.get(ref)));
+   if(!delta){
+    const data=snapshots[0].data();
+    if(data?.nombre===name)return;
+    if(!data||data.nombre!==previous.nombre)throw Error('La cuenta cambió en otro dispositivo.');
+    tx.update(refs[0],{nombre:name});
+    return;
+   }
    snapshots.forEach((snapshot,i)=>{
     const data=snapshot.data(),old=targets[i];
     if(!data||data.nombre!==old.nombre||data.saldoInicial!==old.saldoInicial||Number(data.balanceAdjustment||0)!==Number(old.balanceAdjustment||0))throw Error('La cuenta cambió. Cerrá y volvé a abrir la edición.');
