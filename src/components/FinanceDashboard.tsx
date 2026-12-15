@@ -166,7 +166,7 @@ export default function Dashboard({
         .toLowerCase()
         .includes(q.toLowerCase()),
   );
-  const { byAccount, bankId, cashId } = availableBalances(
+  const { byAccount, bankId, cashId, unallocatedBank, unallocatedCash } = availableBalances(
     accounts,
     rows,
     summary,
@@ -766,14 +766,14 @@ export default function Dashboard({
                   </button>
                 </div>
               ))}
-              {!bankId && summary.accounts !== 0 && (
+              {unallocatedBank !== 0 && (
                 <div className="row">
-                  En cuentas<div>{money(summary.accounts)}</div>
+                  Saldo anterior sin asignar<div>{money(unallocatedBank)}</div>
                 </div>
               )}
-              {!cashId && summary.cash !== 0 && (
+              {unallocatedCash !== 0 && (
                 <div className="row">
-                  Efectivo<div>{money(summary.cash)}</div>
+                  Efectivo anterior sin asignar<div>{money(unallocatedCash)}</div>
                 </div>
               )}
               {summary.reserved > 0 && (
@@ -1038,14 +1038,13 @@ export default function Dashboard({
                   </select>
                 </label>
                 <label>
-                  Saldo inicial en pesos
+                  Saldo inicial en pesos (opcional)
                   <input
-                    required
                     type="number"
                     min="0"
                     step=".01"
                     name="amount"
-                    defaultValue="0"
+                    placeholder="0,00"
                   />
                 </label>
                 {newType !== "Efectivo" && (
@@ -1059,7 +1058,7 @@ export default function Dashboard({
                   </label>
                 )}
                 <p>
-                  El saldo inicial se suma al patrimonio. Si ese dinero ya está
+                  Si lo dejás vacío, la cuenta empieza en $0. El saldo inicial se suma al patrimonio. Si ese dinero ya está
                   registrado, empezá en cero y utilizá una transferencia.
                 </p>
               </>

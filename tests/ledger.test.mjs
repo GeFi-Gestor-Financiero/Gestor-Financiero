@@ -55,3 +55,12 @@ test('una transferencia personal parcial y otra por el resto conservan el total 
  }
  assert.equal(balances(list,rows).get('destino'),1250.5)
 })
+
+test('una cuenta nueva en cero conserva el saldo previo separado y admite ingresos',()=>{
+ const a={id:'nueva',tipo:'Billetera',saldoInicial:0,priorUnassigned:150}
+ const result=availableBalances([a],[],{accounts:150,cash:0})
+ assert.equal(result.byAccount.get(a.id),0)
+ assert.equal(result.unallocatedBank,150)
+ const income={categoria:'Ingreso',cuentaOrigen:a.id,monto:20}
+ assert.equal(availableBalances([a],[income],{accounts:170,cash:0}).byAccount.get(a.id),20)
+})

@@ -84,7 +84,7 @@ export function availableBalances(
     const [primary, ...others] = ordered.filter(
       (a) => (a.tipo === "Efectivo") === cash,
     );
-    if (!primary) return undefined;
+    if (!primary) return {id:undefined,unallocated:total};
     let remainder = cents(total);
     for (const a of others) {
       const reserved = cash
@@ -96,10 +96,12 @@ export function availableBalances(
       byAccount.set(a.id, amount / 100);
       remainder -= amount;
     }
-    byAccount.set(primary.id, remainder / 100);
-    return primary.id;
+    // A newly opened empty account must not inherit an existing balance.
+    const unallocated = cents(primary.priorUnassigned ?? 0);
+    byAccount.set(primary.id, (remainder-unallocated) / 100);
+    return {id:primary.id,unallocated:unallocated/100};
   }
-  const bankId = distribute(false, summary.accounts);
-  const cashId = distribute(true, summary.cash);
-  return { byAccount, bankId, cashId };
+  const {id:bankId,unallocated:unallocatedBank} = distribute(false, summary.accounts);
+  const {id:cashId,unallocated:unallocatedCash} = distribute(true, summary.cash);
+  return { byAccount, bankId, cashId, unallocatedBank, unallocatedCash };
 }
