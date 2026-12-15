@@ -1,3 +1,4 @@
+import {writeMessage,isDailyWriteLimit,dailyLimitMessage} from './lib/writeErrors';
 import {openingBalance} from './lib/ledger';
 import Dashboard from './components/FinanceDashboard';
 import { mergeTransactions, localDate } from './lib/transactionSync';
@@ -200,7 +201,15 @@ export default function App() {
  useEffect(()=>{const onPopState=(event:PopStateEvent)=>{const settingsState=event.state?.gefiOverlay==='settings';settingsHistoryRef.current=settingsState;setShowSettings(settingsState)};window.addEventListener('popstate',onPopState);return()=>window.removeEventListener('popstate',onPopState)},[]);
  const updateSyncSource=(source:keyof typeof syncSourcesRef.current,fromCache:boolean,hasPendingWrites:boolean)=>{syncSourcesRef.current[source]=!fromCache&&!hasPendingWrites;setCloudSynced(Object.values(syncSourcesRef.current).every(Boolean));};
  const migratePendingData=async(target:User)=>{const migration=readPendingMigration();if(!migration||target.isAnonymous||migrationInProgressRef.current)return;if(migration.sourceUid===target.uid){localStorage.removeItem(PENDING_MIGRATION_KEY);return}migrationInProgressRef.current=true;setSyncError('Copiando tus datos del celular a esta cuenta…');try{await copyRecordsToUser(target.uid,'transactions',migration.transactions,(record,id)=>withoutUndefined({...record,id,uid:target.uid}) as Record<string,unknown>);await copyRecordsToUser(target.uid,'accounts',migration.accounts);await copyRecordsToUser(target.uid,'fixedExpenses',migration.fixedExpenses);await copyRecordsToUser(target.uid,'loans',migration.loans);await copyRecordsToUser(target.uid,'monthlyClosures',migration.monthlyClosures);await setDoc(doc(db,'users',target.uid,'settings','finance'),migration.settings);localStorage.removeItem(PENDING_MIGRATION_KEY);setSyncError('Tus datos del celular ya fueron copiados a esta cuenta.');}catch{setSyncError('No se pudo terminar la copia. Conservamos los datos originales en este celular: revisá tu conexión y volvé a iniciar sesión con esta cuenta.');}finally{migrationInProgressRef.current=false;}};
- useEffect(()=>onAuthStateChanged(auth,u=>{setUser(u);setLoading(false);syncSourcesRef.current={transactions:false,settings:false,accounts:false,fixedExpenses:false,loans:false};setCloudSynced(false);if(!u){setTxs([]);setAccounts([]);setFixed([]);setLoans([]);setMonthlyClosures([]);setIolSnapshot(null);setSettings(defaults);return}try{localStorage.setItem(SESSION_HINT_KEY,'1')}catch{}setKnownSession(true);setExplicitLogout(false);setAllowMobileLogin(false);setTxs(readCache(userCacheKey(u.uid,'transactions'),[]));setAccounts(readCache(userCacheKey(u.uid,'accounts'),[]));setFixed(readCache(userCacheKey(u.uid,'fixedExpenses'),[]));setLoans(readCache(userCacheKey(u.uid,'loans'),[]));setIolSnapshot(readCache<IolInvestmentSnapshot|null>(userCacheKey(u.uid,'iolSnapshot'),null));setSettings(normalizeSettings(readCache<Partial<UserSettings>>(userCacheKey(u.uid,'settings'),{})));setDoc(doc(db,'users',u.uid),{email:u.email||null,displayName:u.displayName||null,updatedAt:Date.now()},{merge:true}).catch(()=>setSyncError('No se pudo conectar la cuenta con la nube. Verificá tu conexión e iniciá sesión nuevamente.'));void migratePendingData(u);}),[]);
+ useEffect(()=>onAuthStateChanged(auth,u=>{setUser(u);setLoading(false);syncSourcesRef.current={transactions:false,settings:false,accounts:false,fixedExpenses:false,loans:false};setCloudSynced(false);if(!u){setTxs([]);setAccounts([]);setFixed([]);setLoans([]);setMonthlyClosures([]);setIolSnapshot(null);setSettings(defaults);return}try{localStorage.setItem(SESSION_HINT_KEY,'1')}catch{}setKnownSession(true);setExplicitLogout(false);setAllowMobileLogin(false);setTxs(readCache(userCacheKey(u.uid,'transactions'),[]));setAccounts(readCache(userCacheKey(u.uid,'accounts'),[]));setFixed(readCache(userCacheKey(u.uid,'fixedExpenses'),[]));setLoans(readCache(userCacheKey(u.uid,'loans'),[]));setIolSnapshot(readCache<IolInvestmentSnapshot|null>(userCacheKey(u.uid,'iolSnapshot'),null));setSettings(normalizeSettings(readCache<Partial<UserSettings>>(userCacheKey(u.uid,'settings'),{})));const profile={email:u.email||null,displayName:u.displayName||null};
+ const key=userCacheKey(u.uid,'syncedProfile');
+ const fingerprint=JSON.stringify(profile);
+ if(readCache(key,'')!==fingerprint){
+  setDoc(doc(db,'users',u.uid),{...profile,updatedAt:Date.now()},{merge:true})
+   .then(()=>writeCache(key,fingerprint))
+   .catch(err=>setSyncError(writeMessage(err,'No se pudo sincronizar el perfil.')));
+ }
+ void migratePendingData(u);}),[]);
  useEffect(()=>{if(loading||user){setAllowMobileLogin(false);return}if(explicitLogout){setAllowMobileLogin(true);return}setAllowMobileLogin(false);const timer=window.setTimeout(()=>setAllowMobileLogin(true),250);return()=>window.clearTimeout(timer)},[loading,user,explicitLogout,knownSession]);
  useEffect(()=>{ document.documentElement.classList.toggle('dark',settings.darkMode); },[settings.darkMode]);
  useEffect(()=>{const media=window.matchMedia('(prefers-reduced-motion: reduce)');const sync=()=>document.documentElement.classList.toggle('reduce-motion',media.matches);sync();media.addEventListener('change',sync);return()=>media.removeEventListener('change',sync)},[]);
@@ -214,10 +223,26 @@ export default function App() {
  useEffect(()=>{if(user)writeCache(userCacheKey(user.uid,'fixedExpenses'),fixed)},[user,fixed]);
  useEffect(()=>{if(user)writeCache(userCacheKey(user.uid,'loans'),loans)},[user,loans]);
  useEffect(()=>{if(user)writeCache(userCacheKey(user.uid,'iolSnapshot'),iolSnapshot)},[user,iolSnapshot]);
- useEffect(()=>{const limit=Date.now()-30*24*60*60*1000;const expired=txs.filter(t=>t.deletedAt&&t.deletedAt<limit);if(!expired.length)return;setTxs(current=>current.filter(t=>!expired.some(x=>x.id===t.id)));if(user)expired.filter(t=>!t.id.startsWith('local-')).forEach(t=>deleteDoc(doc(db,'users',user.uid,'transactions',t.id)).catch(()=>undefined))},[txs,user]);
- useEffect(()=>{if(!user)return; const syncFailure=()=>setSyncError('Sin conexión con la nube. Los cambios quedan pendientes en este dispositivo.'); const unsubs=[
+ // Rejected writes also trigger snapshots. Never repeat cleanup or setup
+ // on every rollback from Firestore.
+ const purgeAttempts=useRef(new Set<string>());
+ const setupAttempts=useRef(new Set<string>());
+ useEffect(()=>{
+  if(!user||!isOnline)return;
+  const limit=Date.now()-30*24*60*60*1000;
+  for(const t of txs){
+   if(!t.deletedAt||!(t.deletedAt<limit)||t.id.startsWith('local-')||t.uid!==user.uid)continue;
+   const key=user.uid+'/'+t.id;
+   if(purgeAttempts.current.has(key))continue;
+   purgeAttempts.current.add(key);
+   void deleteDoc(doc(db,'users',user.uid,'transactions',t.id)).catch(err=>{
+    if(isDailyWriteLimit(err))setSyncError(dailyLimitMessage);
+   });
+  }
+ },[txs,user,isOnline]);
+ useEffect(()=>{if(!user)return; const syncFailure=(err:unknown)=>setSyncError(writeMessage(err,'No se pudo sincronizar con la nube.')); const unsubs=[
   onSnapshot(query(collection(db,'users',user.uid,'transactions'),orderBy('createdAt','desc')),{includeMetadataChanges:true},s=>{updateSyncSource('transactions',s.metadata.fromCache,s.metadata.hasPendingWrites);if(!s.metadata.fromCache&&!s.metadata.hasPendingWrites)setSyncError('');setTxs(current=>mergeTransactions(s.docs.map(d=>({...d.data(),id:d.id} as Transaction)),current))},syncFailure),
-  onSnapshot(doc(db,'users',user.uid,'settings','finance'),{includeMetadataChanges:true},s=>{updateSyncSource('settings',s.metadata.fromCache,s.metadata.hasPendingWrites);if(s.exists()){const saved=s.data() as Partial<UserSettings>,base=SUPPORTED_CURRENCIES.includes((saved.monedaBase||'') as typeof SUPPORTED_CURRENCIES[number])?saved.monedaBase!:defaults.monedaBase,next=normalizeSettings({...saved,monedaBase:base,monedas:[base,...SUPPORTED_CURRENCIES.filter(currency=>currency!==base)]});setSettings(next);if(next.onboardingCompleted===false)setShowTutorial(true)}else{const next={...localizedDefaults(),onboardingCompleted:false};setSettings(next);setShowTutorial(true);setDoc(doc(db,'users',user.uid,'settings','finance'),next).catch(syncFailure)}},syncFailure),
+  onSnapshot(doc(db,'users',user.uid,'settings','finance'),{includeMetadataChanges:true},s=>{const {fromCache,hasPendingWrites}=s.metadata;updateSyncSource('settings',fromCache,hasPendingWrites);if(s.exists()){const saved=s.data() as Partial<UserSettings>,base=SUPPORTED_CURRENCIES.includes((saved.monedaBase||'') as typeof SUPPORTED_CURRENCIES[number])?saved.monedaBase!:defaults.monedaBase,next=normalizeSettings({...saved,monedaBase:base,monedas:[base,...SUPPORTED_CURRENCIES.filter(currency=>currency!==base)]});setSettings(next);if(next.onboardingCompleted===false)setShowTutorial(true)}else if(!fromCache&&!hasPendingWrites&&!setupAttempts.current.has(user.uid)){setupAttempts.current.add(user.uid);const next={...localizedDefaults(),onboardingCompleted:false};setSettings(next);setShowTutorial(true);setDoc(doc(db,'users',user.uid,'settings','finance'),next).catch(syncFailure)}},syncFailure),
   onSnapshot(collection(db,'users',user.uid,'accounts'),{includeMetadataChanges:true},s=>{updateSyncSource('accounts',s.metadata.fromCache,s.metadata.hasPendingWrites);setAccounts(current=>mergeCached(s.docs.map(d=>({id:d.id,...d.data()} as Account)),current.filter(x=>x.id.startsWith('local-'))))},syncFailure),
   onSnapshot(collection(db,'users',user.uid,'fixedExpenses'),{includeMetadataChanges:true},s=>{updateSyncSource('fixedExpenses',s.metadata.fromCache,s.metadata.hasPendingWrites);setFixed(current=>mergeCached(s.docs.map(d=>({id:d.id,...d.data()} as FixedExpense)),current.filter(x=>x.id.startsWith('local-'))))},syncFailure),
   onSnapshot(collection(db,'users',user.uid,'loans'),{includeMetadataChanges:true},s=>{updateSyncSource('loans',s.metadata.fromCache,s.metadata.hasPendingWrites);setLoans(current=>mergeCached(s.docs.map(d=>({id:d.id,...d.data()} as Loan)),current.filter(x=>x.id.startsWith('local-'))))},syncFailure),
@@ -238,14 +263,14 @@ export default function App() {
     if(auth.currentUser?.uid!==user.uid) return;
     // A newer edit has its own write. Never overwrite it with this acknowledgment.
     setTxs(current=>current.map(row=>row===item?cloudItem:row));
-   }).catch(()=>{
+   }).catch(err=>{
     failedWrites.current.add(item);
     submitted.current.delete(item);
-    if(auth.currentUser?.uid===user.uid) setSyncError('No se pudo sincronizar el movimiento. Revisá tu conexión y tu sesión.');
+    if(auth.currentUser?.uid===user.uid) setSyncError(writeMessage(err,'No se pudo sincronizar el movimiento. Revisá tu conexión y tu sesión.'));
    });
   }
  },[user,txs,isOnline]);
- const saveSettings=async(next:UserSettings)=>{setSettings(next);window.dispatchEvent(new CustomEvent('gefi:currency-preference',{detail:next.monedaBase}));if(user) await setDoc(doc(db,'users',user.uid,'settings','finance'),next).catch(()=>undefined)};
+ const saveSettings=async(next:UserSettings)=>{if(JSON.stringify(settings)===JSON.stringify(next))return;setSettings(next);window.dispatchEvent(new CustomEvent('gefi:currency-preference',{detail:next.monedaBase}));if(user) await setDoc(doc(db,'users',user.uid,'settings','finance'),next).catch(err=>setSyncError(writeMessage(err,'No se pudieron guardar los ajustes.')))};
  const resetAllData=async()=>{if(!user)throw new Error('No hay una cuenta activa.');for(const name of ['transactions','accounts','fixedExpenses','loans']){const snapshot=await getDocs(collection(db,'users',user.uid,name));await Promise.all(snapshot.docs.map(item=>deleteDoc(item.ref)))}setTxs([]);setAccounts([]);setFixed([]);setLoans([]);setIolSnapshot(null);await saveSettings({...defaults,onboardingCompleted:true});};
  const clearSessionHint=()=>{try{localStorage.setItem(SESSION_HINT_KEY,'0')}catch{}setKnownSession(false);setExplicitLogout(true);setAllowMobileLogin(true)};
  const logout=()=>{clearSessionHint();void signOut(auth)};
@@ -305,7 +330,7 @@ export default function App() {
  if(makePrimary&&account.tipo!=='Efectivo')batch.set(doc(db,'users',user.uid,'settings','finance'),{primaryAccountId:id},{merge:true});
  const write=batch.commit();
  setAccounts(p=>[...p,account]);
- try{await write}catch{setAccounts(p=>p.filter(a=>a.id!==id));setSyncError('No se pudo guardar la cuenta. Revisá tu conexión.');throw new Error('No se pudo guardar la cuenta. Volvé a intentar.') }};
+ try{await write}catch(err){setAccounts(p=>p.filter(a=>a.id!==id));throw new Error(writeMessage(err,'No se pudo guardar la cuenta. Volvé a intentar.'))}};
 
  const setPrimaryAccount=async(id:string)=>{
   if(!user||!accounts.some(a=>a.id===id&&a.tipo!=='Efectivo'))throw Error('Elegí un banco o una billetera.');
@@ -313,6 +338,7 @@ export default function App() {
   await setDoc(doc(db,'users',user.uid,'settings','finance'),{primaryAccountId:id},{merge:true});
  };
  const editAccount=async(previous:Account,name:string,delta:number,offset?:Account)=>{
+  if(!delta&&previous.nombre===name)return;
   if(!user||!navigator.onLine)throw Error('Conectate para guardar los cambios.');
   const targets=offset?[previous,offset]:[previous];
   if(targets.some(a=>a.id.startsWith('local-')))throw Error('Esperá a que se sincronice la cuenta.');
@@ -325,7 +351,7 @@ export default function App() {
     const adjustment=Number(data.balanceAdjustment||0)+(i===0?delta:-delta);
     tx.update(refs[i],{...(i===0?{nombre:name}:{}),...(delta?{balanceAdjustment:Math.round(adjustment*100)/100}:{})});
    });
-  });
+  },{maxAttempts:1});
  };
  const deleteAccount=async(id:string)=>{if(txs.some(t=>t.cuentaOrigen===id||t.cuentaDestino===id)){alert('Esta cuenta tiene movimientos asociados.');return}setAccounts(p=>p.filter(x=>x.id!==id));if(!id.startsWith('local-'))await deleteDoc(doc(db,'users',user.uid,'accounts',id)).catch(()=>undefined)};
  const addFixed=async(data?:{nombre:string;monto:number})=>{if(!data||typeof data.nombre!=='string'||!data.nombre.trim()||!Number.isFinite(data.monto)||data.monto<=0){setFixedFormError('');setFixedFormOpen(true);return}const expense:FixedExpense={id:`local-${crypto.randomUUID()}`,nombre:data.nombre.trim(),monto:data.monto,moneda:settings.monedaBase,categoria:'General',cuentaId:accounts[0]?.id||'',frecuencia:'Mensual',proximoVencimiento:today(),estado:'Pendiente'};setFixed(p=>[...p,expense]);setFixedDraft({nombre:'',monto:''});setFixedFormOpen(false);try{await addDoc(collection(db,'users',user.uid,'fixedExpenses'),{...expense,id:undefined})}catch{}};
@@ -366,7 +392,7 @@ export default function App() {
  const receipt=lastEntry && currentTxs.find(t=>t.id===lastEntry || t.id===`local-${lastEntry}`);
 
  const settingsPanel=showSettings&&<ModernSettingsPanel settings={settings} accounts={accounts} fixed={fixed} loans={loans} trashedTxs={trashedTxs} investmentBalances={investmentBreakdown.map(({name,value,source})=>({name,value,source}))} correctionValues={{accounts:summary.accounts,cash:summary.cash,patrimony:summary.patrimonio,investment:summary.investment}} onCorrectBalance={correctBalance} onRestoreTx={restoreTx} onPermanentlyDeleteTx={permanentlyDeleteTx} onClose={()=>setShowSettings(false)} onSave={saveSettings} onExport={exportAll} onImport={importBackup} onAddAccount={addAccount} onDeleteAccount={deleteAccount} onAddLoan={addLoan}/>;
- if(!classic)return <><Dashboard onSettings={()=>setShowSettings(true)} setPrimaryAccount={setPrimaryAccount} editAccount={editAccount} investments={investmentBreakdown} name={displayName} accounts={accounts} rows={currentTxs} settings={settings} save={saveSettings} summary={summary} month={month} year={year} period={(m,y)=>{setMonth(m);setYear(y)}} status={syncError||(hasPending?'Movimientos pendientes de sincronización':!isOnline?'Sin conexión':'')} register={addTx} create={addAccount} classic={()=>{setClassic(true);window.scrollTo(0,0)}}/>{settingsPanel}</>;
+ if(!classic)return <><Dashboard ownerId={user.uid} onSettings={()=>setShowSettings(true)} setPrimaryAccount={setPrimaryAccount} editAccount={editAccount} investments={investmentBreakdown} name={displayName} accounts={accounts} rows={currentTxs} settings={settings} save={saveSettings} summary={summary} month={month} year={year} period={(m,y)=>{setMonth(m);setYear(y)}} status={syncError||(hasPending?'Movimientos pendientes de sincronización':!isOnline?'Sin conexión':'')} register={addTx} create={addAccount} classic={()=>{setClassic(true);window.scrollTo(0,0)}}/>{settingsPanel}</>;
  const back=<button type="button" onClick={()=>{setClassic(false);window.scrollTo(0,0)}} className="fixed bottom-24 right-3 z-40 rounded-full bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-lg">← Resumen GeFi</button>;
  if(useMobileConcept)return <>{back}{hasPending&&<div role="status" className="fixed top-0 inset-x-0 z-[200] bg-amber-100 text-amber-950 text-xs text-center p-2 pointer-events-none">{syncError || "Movimientos pendientes de sincronización"}</div>}<MobileConcept userName={user.displayName||user.email?.split('@')[0]||'Usuario'} userEmail={user.email||''} userPhotoURL={user.photoURL||undefined} isAnonymousUser={user.isAnonymous} summary={summary} transactions={active} historyTransactions={currentTxs} accounts={accounts} loans={groupedLoans.flat()} investmentBreakdown={investmentBreakdown} settings={settings} onAddTransaction={addTx} onDeleteTransaction={deleteTx} onEditTransaction={editTx} onAddAccount={addAccount} onDeleteAccount={deleteAccount} onSaveSettings={saveSettings} onRepayLoan={repayLoan} onAddLoan={addLoan} onRepayPerson={repayPerson} onWithdrawInvestment={withdrawInvestment} onClearInvestmentBalance={clearInvestmentBalance} onCorrectBalance={correctBalance} onExport={exportAll} onMigrateToAccount={beginAccountMigration} onResetPassword={()=>user.email?sendPasswordResetEmail(auth,user.email):Promise.resolve()} onResetData={resetAllData} onDeleteUserAccount={removeAccount} onLogout={logout} onOpenSupport={()=>setShowSupport(true)}/><SupportModal open={showSupport} onClose={()=>setShowSupport(false)} initialName={user.displayName} initialEmail={user.email} language={settings.language||'es'} source="mobile-app"/></>;
   return <div className="gefi-shell min-h-[100dvh] overflow-x-hidden text-slate-800 dark:text-slate-100">{back}<DesktopSidebar userName={displayName} onSettings={()=>setShowSettings(true)} onHelp={()=>setShowHelp(true)} onLogout={logout}/><div className="gefi-desktop-workspace"><Header user={user} selectedMonth={month} selectedYear={year} onMonthChange={setMonth} onYearChange={setYear} onLogout={logout} darkMode={settings.darkMode} onToggleDarkMode={()=>saveSettings({...settings,darkMode:!settings.darkMode})} hideBalances={settings.hideBalances} onToggleHideBalances={()=>saveSettings({...settings,hideBalances:!settings.hideBalances})} onOpenSettings={()=>setShowSettings(true)} onOpenAccount={()=>setShowAccount(true)}/><main className="gefi-main mx-auto max-w-7xl px-3 sm:px-6">

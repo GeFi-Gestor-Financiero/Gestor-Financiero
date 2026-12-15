@@ -1,3 +1,4 @@
+import { writeMessage, isDailyWriteLimit } from "../lib/writeErrors";
 import React, { useState } from "react";
 import {
   LayoutDashboard,
@@ -59,6 +60,7 @@ const cash = (n: number) =>
     maximumFractionDigits: 2,
   }).format(n);
 type Props = {
+  ownerId: string;
   investments: { name: string; value: number }[];
   settings: UserSettings;
   save: (s: UserSettings) => Promise<void>;
@@ -101,6 +103,7 @@ type Props = {
   register: (t: Omit<Transaction, "id" | "createdAt" | "uid">) => Promise<void>;
 };
 export default function Dashboard({
+  ownerId,
   investments,
   settings,
   save,
@@ -166,12 +169,8 @@ export default function Dashboard({
         .toLowerCase()
         .includes(q.toLowerCase()),
   );
-  const { byAccount, bankId, cashId, unallocatedBank, unallocatedCash } = availableBalances(
-    accounts,
-    rows,
-    summary,
-    settings.reservedFunds,
-  );
+  const { byAccount, bankId, cashId, unallocatedBank, unallocatedCash } =
+    availableBalances(accounts, rows, summary, settings.reservedFunds);
   const primary =
     accounts.find(
       (a) => a.id === settings.primaryAccountId && a.tipo !== "Efectivo",
@@ -193,9 +192,12 @@ export default function Dashboard({
       request("");
       S(a.nombre + " · Cuenta principal");
       window.setTimeout(() => S(""), 3000);
-    } catch {
+    } catch (err) {
       setPrimaryError(
-        "No se pudo guardar la cuenta principal. Verificá la conexión y volvé a intentar.",
+        writeMessage(
+          err,
+          "No se pudo guardar la cuenta principal. Verificá la conexión y volvé a intentar.",
+        ),
       );
     } finally {
       B(false);
@@ -205,6 +207,15 @@ export default function Dashboard({
     account: Account;
     before: number;
   } | null>(null);
+  const editKey = (id: string) => "gefi:accountDraft:" + ownerId + ":" + id;
+  const [editName, setEditName] = useState("");
+  const [savedDraft, setSavedDraft] = useState(false);
+  const clearDraft = (id: string) => {
+    try {
+      sessionStorage.removeItem(editKey(id));
+    } catch {}
+    setSavedDraft(false);
+  };
   const [draft, setDraft] = useState("");
   const [offsetId, setOffsetId] = useState("");
   const offset = accounts.find((a) => a.id === offsetId);
@@ -216,9 +227,27 @@ export default function Dashboard({
   const startEdit = (a: Account) => {
     const before = byAccount.get(a.id) ?? 0;
     setEditing({ account: a, before });
+    setEditName(a.nombre);
     setDraft(before.toFixed(2));
     setOffsetId("");
+    setSavedDraft(false);
     open("edit");
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(editKey(a.id)) || "null");
+      if (
+        saved &&
+        saved.before === before &&
+        saved.original === a.nombre &&
+        typeof saved.name === "string" &&
+        typeof saved.amount === "string"
+      ) {
+        setEditName(saved.name);
+        setDraft(saved.amount);
+        setSavedDraft(true);
+        if (accounts.some((other) => other.id === saved.offsetId))
+          setOffsetId(saved.offsetId);
+      } else if (saved) clearDraft(a.id);
+    } catch {}
   };
   const income = summary.income,
     spent = summary.expense,
@@ -348,12 +377,18 @@ export default function Dashboard({
           throw Error(
             "Revisá los fondos reservados antes de reducir el saldo.",
           );
+        if (!changeAmount && title === old.nombre) {
+          clearDraft(old.id);
+          M("");
+          return;
+        }
         await editAccount(
           old,
           title,
           changeAmount,
           changeAmount ? offset : undefined,
         );
+        clearDraft(old.id);
         S("Cuenta actualizada");
       } else if (modal === "account") {
         if (
@@ -415,7 +450,29 @@ export default function Dashboard({
       M("");
       window.setTimeout(() => S(""), 3500);
     } catch (err) {
-      E(err instanceof Error ? err.message : "No se pudo guardar.");
+      if (modal === "edit" && editing && isDailyWriteLimit(err)) {
+        try {
+          sessionStorage.setItem(
+            editKey(editing.account.id),
+            JSON.stringify({
+              before: editing.before,
+              original: editing.account.nombre,
+              name: title,
+              amount: draft,
+              offsetId,
+            }),
+          );
+          setSavedDraft(true);
+        } catch {
+          setSavedDraft(false);
+        }
+      }
+      E(
+        writeMessage(
+          err,
+          "No se pudo guardar. Revisá tu conexión y volvé a intentar.",
+        ),
+      );
     } finally {
       B(false);
     }
@@ -773,7 +830,8 @@ export default function Dashboard({
               )}
               {unallocatedCash !== 0 && (
                 <div className="row">
-                  Efectivo anterior sin asignar<div>{money(unallocatedCash)}</div>
+                  Efectivo anterior sin asignar
+                  <div>{money(unallocatedCash)}</div>
                 </div>
               )}
               {summary.reserved > 0 && (
@@ -818,8 +876,7 @@ export default function Dashboard({
         </section>
         <footer>
           <button className="link" onClick={classic}>
-            Panel clásico · Inversiones, préstamos y edición{" "}
-            <ArrowRight />
+            Panel clásico · Inversiones, préstamos y edición <ArrowRight />
           </button>
         </footer>
       </main>
@@ -949,14 +1006,15 @@ export default function Dashboard({
                     autoFocus
                     required
                     name="name"
-                    defaultValue={editing.account.nombre}
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
                     maxLength={50}
                   />
                 </label>
                 <label>
                   Saldo disponible en pesos
                   <input
-                    required
+                    placeholder="Vacío conserva el saldo actual"
                     type={hide ? "password" : "number"}
                     inputMode="decimal"
                     step=".01"
@@ -1058,8 +1116,9 @@ export default function Dashboard({
                   </label>
                 )}
                 <p>
-                  Si lo dejás vacío, la cuenta empieza en $0. El saldo inicial se suma al patrimonio. Si ese dinero ya está
-                  registrado, empezá en cero y utilizá una transferencia.
+                  Si lo dejás vacío, la cuenta empieza en $0. El saldo inicial
+                  se suma al patrimonio. Si ese dinero ya está registrado,
+                  empezá en cero y utilizá una transferencia.
                 </p>
               </>
             ) : (
@@ -1200,6 +1259,23 @@ export default function Dashboard({
                   </button>
                 )}
               </>
+            )}
+            {modal === "edit" && editing && savedDraft && (
+              <div>
+                <p role="status">
+                  Borrador en esta pestaña. Los cambios todavía no se aplicaron.
+                </p>
+                <button
+                  className="link"
+                  type="button"
+                  onClick={() => {
+                    clearDraft(editing.account.id);
+                    startEdit(editing.account);
+                  }}
+                >
+                  Descartar borrador
+                </button>
+              </div>
             )}
             {error && <p role="alert">{error}</p>}
             <button disabled={busy} className="primary">
