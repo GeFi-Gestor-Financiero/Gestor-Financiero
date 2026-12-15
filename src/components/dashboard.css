@@ -857,3 +857,22 @@
   }
 }
 .gfpanel .toast { pointer-events: none; }
+
+.gfpanel + .gefi-settings-overlay {
+  font-family: GeFiManrope, sans-serif;
+  z-index: 300;
+}
+.gfpanel + .gefi-settings-overlay .gefi-settings-footer button {
+  min-height: 44px;
+  font-size: 12px;
+}
+.gfpanel + .gefi-settings-overlay .gefi-settings-footer button:not(.secondary) {
+  background: #2563eb;
+  color: white;
+}
+.gfpanel + .gefi-settings-overlay .gefi-settings-topbar h2 {
+  font-weight: 800;
+}
+.gfpanel + .gefi-settings-overlay .gefi-setting-toggle small {
+  font-size: 12px;
+}

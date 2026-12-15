@@ -84,6 +84,7 @@ type Props = {
   month: number;
   year: number;
   period: (m: number, y: number) => void;
+  onSettings: () => void;
   classic: () => void;
   status: string;
   editAccount: (
@@ -110,6 +111,7 @@ export default function Dashboard({
   month,
   year,
   period,
+  onSettings,
   classic,
   status,
   create,
@@ -439,9 +441,9 @@ export default function Dashboard({
             </button>
           );
         })}
-        <button onClick={classic} title="Panel clásico y herramientas">
+        <button type="button" onClick={onSettings} aria-haspopup="dialog">
           <Settings />
-          Más
+          Ajustes
         </button>
         <div className="foot">
           <div className="flex">
@@ -816,7 +818,7 @@ export default function Dashboard({
         </section>
         <footer>
           <button className="link" onClick={classic}>
-            Panel clásico · Inversiones, préstamos, edición y ajustes{" "}
+            Panel clásico · Inversiones, préstamos y edición{" "}
             <ArrowRight />
           </button>
         </footer>
