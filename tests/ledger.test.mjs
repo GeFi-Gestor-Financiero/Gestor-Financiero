@@ -42,3 +42,16 @@ test('el disponible se reconcilia por separado para billeteras y efectivo',()=>{
  assert.equal(moved.byAccount.get('mp'),400)
  assert.equal(moved.byAccount.get('other'),100)
 })
+
+test('una transferencia personal parcial y otra por el resto conservan el total y no generan flujo',()=>{
+ const list=[{id:'origen',tipo:'Banco',saldoInicial:1250.5},{id:'destino',tipo:'Billetera',saldoInicial:0}]
+ const rows=[]
+ for(const monto of [100.25,1150.25]){
+   const t={categoria:'Transferencia',categoriaDetalle:'Transacción personal',cuentaOrigen:'origen',cuentaDestino:'destino',monto,moneda:'ARS'}
+   rows.push(t)
+   assert.equal(flow(t),0)
+   const {byAccount}=availableBalances(list,rows,{accounts:1250.5,cash:0})
+   assert.equal(byAccount.get('origen')+byAccount.get('destino'),1250.5)
+ }
+ assert.equal(balances(list,rows).get('destino'),1250.5)
+})

@@ -5,6 +5,7 @@ import {
   ChartPie,
   Wallet,
   Pencil,
+  Star,
   Plus,
   Eye,
   EyeOff,
@@ -91,8 +92,10 @@ type Props = {
     delta: number,
     offset?: Account,
   ) => Promise<void>;
+  setPrimaryAccount: (id: string) => Promise<void>;
   create: (
     a: Pick<Account, "nombre" | "tipo" | "saldoInicial">,
+    makePrimary?: boolean,
   ) => Promise<void>;
   register: (t: Omit<Transaction, "id" | "createdAt" | "uid">) => Promise<void>;
 };
@@ -110,10 +113,18 @@ export default function Dashboard({
   classic,
   status,
   create,
+  setPrimaryAccount,
   editAccount,
   register,
 }: Props) {
-  const [page, P] = useState(0),
+  const [requested, request] = useState(
+    () =>
+      new URLSearchParams(window.location.search)
+        .get("principal")
+        ?.trim()
+        .slice(0, 50) || "",
+  );
+  const [page, P] = useState(requested ? 3 : 0),
     [modal, M] = useState(() =>
       new URLSearchParams(window.location.search).get("desglose") === "1"
         ? "wealth"
@@ -159,6 +170,35 @@ export default function Dashboard({
     summary,
     settings.reservedFunds,
   );
+  const primary =
+    accounts.find(
+      (a) => a.id === settings.primaryAccountId && a.tipo !== "Efectivo",
+    ) || accounts.find((a) => a.id === bankId);
+  const suggested = accounts.find(
+    (a) => a.nombre.trim().toLowerCase() === requested.toLowerCase(),
+  );
+  const [source, setSource] = useState(""),
+    [destination, setDestination] = useState(""),
+    [amountText, setAmountText] = useState("");
+  const [newType, setNewType] = useState("Banco");
+  const [primaryError, setPrimaryError] = useState("");
+  const choosePrimary = async (a: Account) => {
+    if (busy) return;
+    B(true);
+    setPrimaryError("");
+    try {
+      await setPrimaryAccount(a.id);
+      request("");
+      S(a.nombre + " · Cuenta principal");
+      window.setTimeout(() => S(""), 3000);
+    } catch {
+      setPrimaryError(
+        "No se pudo guardar la cuenta principal. Verificá la conexión y volvé a intentar.",
+      );
+    } finally {
+      B(false);
+    }
+  };
   const [editing, setEditing] = useState<{
     account: Account;
     before: number;
@@ -205,8 +245,13 @@ export default function Dashboard({
     window.scrollTo(0, 0);
   };
   const open = (mode: string) => {
+    S("");
     E("");
     M(mode);
+    setSource(account || primary?.id || cashId || "");
+    setAmountText("");
+    setDestination("");
+    setNewType(requested && !suggested ? "Billetera" : "Banco");
     K("Gasto");
   };
   const end =
@@ -235,7 +280,7 @@ export default function Dashboard({
       value: summary.accounts,
       icon: Landmark,
       tone: "neutral",
-      hint: "Disponible ahora",
+      hint: primary ? primary.nombre + " · Principal" : "Disponible ahora",
     },
     {
       label: "Efectivo",
@@ -316,11 +361,15 @@ export default function Dashboard({
           )
         )
           throw Error("Ingresá un nombre único.");
-        await create({
-          nombre: title,
-          tipo: get("type") as Account["tipo"],
-          saldoInicial: amount,
-        });
+        await create(
+          {
+            nombre: title,
+            tipo: get("type") as Account["tipo"],
+            saldoInicial: amount,
+          },
+          get("makePrimary") === "on",
+        );
+        request("");
         goto(3);
         S("Cuenta creada");
       } else {
@@ -352,10 +401,8 @@ export default function Dashboard({
           monto: amount,
           moneda: "ARS",
           cotizacion: 1,
-          motivo: title || kind,
-          categoriaDetalle: transfer
-            ? "Transferencia interna"
-            : get("category"),
+          motivo: title || (transfer ? "Transferencia propia" : kind),
+          categoriaDetalle: transfer ? "Transacción personal" : get("category"),
           cuentaOrigen: from || undefined,
           cuentaDestino: transfer ? to : undefined,
         });
@@ -649,6 +696,26 @@ export default function Dashboard({
                   Agregar cuenta
                 </button>
               </div>
+              {requested && (!suggested || suggested.id !== primary?.id) && (
+                <div className="primary-prompt">
+                  {suggested && suggested.tipo !== "Efectivo" ? (
+                    <button
+                      disabled={busy}
+                      className="link"
+                      onClick={() => choosePrimary(suggested)}
+                    >
+                      <Star />
+                      Marcar {suggested.nombre} como principal
+                    </button>
+                  ) : !suggested ? (
+                    <button className="link" onClick={() => open("account")}>
+                      <Plus />
+                      Agregar {requested} como cuenta principal
+                    </button>
+                  ) : null}
+                </div>
+              )}
+              {primaryError && <p role="alert">{primaryError}</p>}
               {accounts.map((a) => (
                 <div key={a.id} className="row account-line">
                   <Wallet />
@@ -662,10 +729,30 @@ export default function Dashboard({
                     <strong>{a.nombre}</strong>
                     <span>
                       {a.tipo}
-                      {a.id === bankId ? " · Principal" : ""}
+                      {a.id === primary?.id ? " · Principal" : ""}
                     </span>
                   </button>
                   <strong>{money(byAccount.get(a.id) ?? 0)}</strong>
+                  {a.tipo !== "Efectivo" ? (
+                    <button
+                      aria-label={"Marcar " + a.nombre + " como principal"}
+                      aria-pressed={a.id === primary?.id}
+                      title={
+                        a.id === primary?.id
+                          ? "Cuenta principal"
+                          : "Marcar como principal"
+                      }
+                      className="account-star"
+                      disabled={busy || a.id === primary?.id}
+                      onClick={() => choosePrimary(a)}
+                    >
+                      <Star
+                        fill={a.id === primary?.id ? "currentColor" : "none"}
+                      />
+                    </button>
+                  ) : (
+                    <span aria-hidden="true" />
+                  )}
                   <button
                     type="button"
                     className="edit-account"
@@ -721,9 +808,8 @@ export default function Dashboard({
                 Total disponible<div>{money(available)}</div>
               </div>
               <p>
-                La cuenta principal refleja la diferencia entre el disponible
-                del resumen y los saldos de las otras cuentas. Tocá el lápiz
-                para editar o redistribuir.
+                Usá la estrella para elegir la cuenta principal. Se seleccionará
+                al registrar movimientos. Cambiarla no mueve dinero.
               </p>
             </article>
           )}
@@ -933,12 +1019,17 @@ export default function Dashboard({
                     autoFocus
                     name="name"
                     maxLength={50}
+                    defaultValue={!suggested ? requested : ""}
                     placeholder="Ej. Mercado Pago"
                   />
                 </label>
                 <label>
                   Tipo
-                  <select name="type">
+                  <select
+                    name="type"
+                    value={newType}
+                    onChange={(e) => setNewType(e.target.value)}
+                  >
                     <option>Banco</option>
                     <option>Billetera</option>
                     <option>Efectivo</option>
@@ -955,6 +1046,16 @@ export default function Dashboard({
                     defaultValue="0"
                   />
                 </label>
+                {newType !== "Efectivo" && (
+                  <label className="make-primary">
+                    <input
+                      type="checkbox"
+                      name="makePrimary"
+                      defaultChecked={!!requested && !suggested}
+                    />
+                    Usar como cuenta principal
+                  </label>
+                )}
                 <p>
                   El saldo inicial se suma al patrimonio. Si ese dinero ya está
                   registrado, empezá en cero y utilizá una transferencia.
@@ -986,6 +1087,8 @@ export default function Dashboard({
                     min=".01"
                     step=".01"
                     name="amount"
+                    value={amountText}
+                    onChange={(e) => setAmountText(e.target.value)}
                     placeholder="$ 0,00"
                   />
                 </label>
@@ -1003,7 +1106,11 @@ export default function Dashboard({
                   <input
                     name="name"
                     maxLength={100}
-                    placeholder="Ej. Supermercado"
+                    placeholder={
+                      kind === "Transferencia"
+                        ? "Transferencia propia"
+                        : "Ej. Supermercado"
+                    }
                   />
                 </label>
                 {kind !== "Transferencia" && (
@@ -1021,7 +1128,11 @@ export default function Dashboard({
                   <select
                     name="from"
                     required={kind === "Transferencia"}
-                    defaultValue={account || bankId || cashId || ""}
+                    value={source}
+                    onChange={(e) => {
+                      setSource(e.target.value);
+                      if (destination === e.target.value) setDestination("");
+                    }}
                   >
                     {!bankId && kind !== "Transferencia" && (
                       <option value="">Sin cuenta</option>
@@ -1034,18 +1145,48 @@ export default function Dashboard({
                   </select>
                 </label>
                 {kind === "Transferencia" && (
-                  <label>
-                    Hasta
-                    <select name="to" required defaultValue="">
-                      <option value="">Seleccionar destino</option>
-
-                      {accounts.map((a) => (
-                        <option value={a.id} key={a.id}>
-                          {a.nombre}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <>
+                    <div className="transfer-source">
+                      <span>
+                        Disponible · {money(byAccount.get(source) ?? 0)}
+                      </span>
+                      {!hide && (
+                        <button
+                          type="button"
+                          className="link"
+                          disabled={(byAccount.get(source) ?? 0) <= 0}
+                          onClick={() =>
+                            setAmountText(String(byAccount.get(source)))
+                          }
+                        >
+                          Usar todo
+                        </button>
+                      )}
+                    </div>
+                    <label>
+                      Hasta
+                      <select
+                        name="to"
+                        required
+                        value={destination}
+                        onChange={(e) => setDestination(e.target.value)}
+                      >
+                        <option value="">Seleccionar destino</option>
+                        {accounts
+                          .filter((a) => a.id !== source)
+                          .map((a) => (
+                            <option value={a.id} key={a.id}>
+                              {a.nombre}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                    <p>
+                      Se registra como transacción personal en GeFi. El
+                      patrimonio, los ingresos y los gastos no cambian. No envía
+                      dinero al banco.
+                    </p>
+                  </>
                 )}
                 {(!accounts.length ||
                   (kind === "Transferencia" && accounts.length < 2)) && (

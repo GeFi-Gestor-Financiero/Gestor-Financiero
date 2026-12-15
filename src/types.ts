@@ -61,7 +61,7 @@ export interface MonthlyClosure {
   emailStatus?: 'pending' | 'sent' | 'skipped' | 'failed';
   emailSentAt?: number;
 }
-export interface UserSettings { darkMode: boolean; hideBalances: boolean; monedaBase: string; monedas: string[]; categorias: string[]; widgets: string[]; quickLinks: QuickLink[]; showSavings?: boolean; onboardingCompleted?: boolean; currencySetupCompleted?: boolean; language?: 'es' | 'en'; budgets?: Record<string, number>; savingsGoals?: SavingsGoal[]; financialPlans?: FinancialPlan[]; fontScale?: 'normal' | 'large' | 'extraLarge'; investmentPlatforms?: string[]; investmentBalanceOverrides?: Record<string, number>; paymentReminders?: PaymentReminder[]; reservedFunds?: ReservedFund[]; monthlyEmailSummary?: boolean; paymentEmailReminders?: boolean; }
+export interface UserSettings { primaryAccountId?: string; darkMode: boolean; hideBalances: boolean; monedaBase: string; monedas: string[]; categorias: string[]; widgets: string[]; quickLinks: QuickLink[]; showSavings?: boolean; onboardingCompleted?: boolean; currencySetupCompleted?: boolean; language?: 'es' | 'en'; budgets?: Record<string, number>; savingsGoals?: SavingsGoal[]; financialPlans?: FinancialPlan[]; fontScale?: 'normal' | 'large' | 'extraLarge'; investmentPlatforms?: string[]; investmentBalanceOverrides?: Record<string, number>; paymentReminders?: PaymentReminder[]; reservedFunds?: ReservedFund[]; monthlyEmailSummary?: boolean; paymentEmailReminders?: boolean; }
 
 export interface MonthSummary {
   plataInicial: number;

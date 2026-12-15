@@ -810,3 +810,50 @@
     padding: 4px 0;
   }
 }
+.gfpanel .account-line {
+  grid-template-columns: auto minmax(0, 1fr) auto 40px 40px;
+}
+.gfpanel .account-star {
+  color: var(--mut);
+  padding: 10px;
+}
+.gfpanel .account-star[aria-pressed="true"] {
+  color: #edab16;
+  opacity: 1;
+}
+.gfpanel .transfer-source,
+.gfpanel .make-primary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+.gfpanel .make-primary {
+  justify-content: flex-start;
+}
+.gfpanel .make-primary input {
+  width: auto;
+  margin: 0;
+}
+.gfpanel .metric-hint {
+  overflow-wrap: anywhere;
+}
+.gfpanel .primary-prompt {
+  margin: 12px 0;
+  padding: 10px;
+  background: #357bff16;
+  border-radius: 12px;
+}
+@media (max-width: 550px) {
+  .gfpanel .account-line {
+    grid-template-columns: minmax(0, 1fr) auto 34px 34px;
+    gap: 5px;
+  }
+  .gfpanel .account-line .edit-account,
+  .gfpanel .account-star {
+    padding: 7px;
+  }
+}
+.gfpanel .toast { pointer-events: none; }
