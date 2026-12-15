@@ -1,3 +1,4 @@
+import { localDate } from '../lib/transactionSync';
 import React, { useState } from 'react';
 import { ArrowRight, CalendarDays, ChevronDown, ChevronUp, Delete, Plus, Tag, WalletCards } from 'lucide-react';
 import { Account, Transaction, TransactionType } from '../types';
@@ -23,7 +24,7 @@ export default function TransactionForm({ onAddTransaction, selectedMonth, selec
     const todayMonth = today.getMonth();
 
     if (todayYear === selectedYear && todayMonth === selectedMonth) {
-      return today.toISOString().split('T')[0];
+      return localDate(today);
     }
     
     // Default to the first day of the selected month/year

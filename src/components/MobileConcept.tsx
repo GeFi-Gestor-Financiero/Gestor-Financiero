@@ -1,3 +1,4 @@
+import { localDate } from '../lib/transactionSync';
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { motion, useSpring } from 'motion/react';
 import {
@@ -227,7 +228,7 @@ function AddScreen({ accounts, settings, onAddTransaction, onAddLoan, initialTyp
   const [destinationId,setDestinationId]=useState(accounts[1]?.id||'');
   const [detail,setDetail]=useState('');
   const [loanPerson,setLoanPerson]=useState('');
-  const [date,setDate]=useState(new Date().toISOString().slice(0,10));
+  const [date,setDate]=useState(()=>localDate());
   const [category,setCategory]=useState(settings.categorias[0]||'General');
   const [investmentPlatform,setInvestmentPlatform]=useState(settings.investmentPlatforms?.[0]||'');
   const [saving,setSaving]=useState(false);
