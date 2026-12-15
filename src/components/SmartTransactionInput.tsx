@@ -132,7 +132,13 @@ export default function SmartTransactionInput({ accounts, categories, investment
       // Sin Internet no esperamos la IA: el análisis local es inmediato y el
       // movimiento queda guardado para sincronizarse después.
       if (navigator.onLine) try {
-        const parsed=await interpretTransaction(spokenText,categories,localDate());
+        let timer: number | undefined;
+        const parsed=await Promise.race([
+          interpretTransaction(spokenText,categories,localDate()),
+          new Promise<never>((_,reject)=>{
+            timer=window.setTimeout(()=>reject(new Error('Tiempo de espera agotado')),6000);
+          })
+        ]).finally(()=>window.clearTimeout(timer));
         const mentionedAccount=accounts.find(account=>normalize(spokenText).includes(normalize(account.nombre)));
         const defaultAccount=parsed.efectivo?accounts.find(account=>account.tipo==='Efectivo'):accounts.find(account=>account.tipo!=='Efectivo');
         const platform=parsed.categoria==='Inversion'?investmentPlatforms.find(item=>normalize(spokenText).includes(normalize(item))):undefined;
