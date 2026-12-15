@@ -18,12 +18,15 @@ export function useAccountNames(owner: string, raw: Account[], write: Writer) {
     const storage = (e: StorageEvent) => {
       if (e.key?.startsWith(prefix)) reload();
     };
+    const resume = () => { if (!document.hidden) reload(); };
+    document.addEventListener("visibilitychange", resume);
     window.addEventListener("storage", storage);
     window.addEventListener("online", reload);
     const timer = setInterval(reload, 3600000);
     return () => {
       window.removeEventListener("storage", storage);
       window.removeEventListener("online", reload);
+      document.removeEventListener("visibilitychange", resume);
       clearInterval(timer);
     };
   }, [prefix]);

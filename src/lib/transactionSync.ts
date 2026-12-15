@@ -9,3 +9,12 @@ export function mergeTransactions(remote: Transaction[], current: Transaction[])
 export function localDate(date = new Date()) {
   return [date.getFullYear(), String(date.getMonth()+1).padStart(2,'0'), String(date.getDate()).padStart(2,'0')].join('-');
 }
+
+// A settings form may stay open while another device updates other fields.
+export function changedFields<T extends object>(before: T, next: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(next).filter(([key, value]) =>
+      value !== undefined && JSON.stringify(before[key as keyof T]) !== JSON.stringify(value)
+    )
+  ) as Partial<T>;
+}

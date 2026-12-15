@@ -105,3 +105,12 @@ export function availableBalances(
   const {id:cashId,unallocated:unallocatedCash} = distribute(true, summary.cash);
   return { byAccount, bankId, cashId, unallocatedBank, unallocatedCash };
 }
+
+// Sum the four displayed amounts in cents, excluding unavailable funds.
+export function wealthSummary(bank: number, reserved: number, cash: number, savings: number, investment: number) {
+  const accounts = Math.max(0, cents(bank - reserved)) / 100;
+  const patrimonio = [accounts, cash, savings, investment].reduce(
+    (sum, amount) => sum + cents(amount), 0
+  ) / 100;
+  return { accounts, patrimonio };
+}

@@ -554,7 +554,7 @@ export default function Dashboard({
             {hide ? <EyeOff /> : <Eye />}
           </button>
         </div>
-        {status && <p role="status">{status}</p>}
+        {status && <p role="status">{names.pending.size && status === "Cambios sincronizados" ? "Hay nombres de cuentas pendientes de sincronización" : status}</p>}
         {!page && (
           <section className="overview">
             <article className="hero">
@@ -947,7 +947,7 @@ export default function Dashboard({
             {[
               {
                 name: "Cuentas",
-                amount: summary.accountsTotal,
+                amount: summary.accounts,
                 items: [
                   [
                     "Saldos iniciales y ajustes de cuentas",
@@ -955,6 +955,10 @@ export default function Dashboard({
                   ],
                   ["Base histórica fija", summary.historicalBase],
                   ["Movimientos y ajustes", summary.accountChanges],
+                  ["Fondos reservados", -summary.reserved],
+                  ...(summary.accountsTotal < summary.reserved
+                    ? [["Ajuste al disponible mínimo de cero", summary.reserved - summary.accountsTotal]]
+                    : []),
                 ],
               },
               {
@@ -995,8 +999,7 @@ export default function Dashboard({
               <strong>{money(balance)}</strong>
             </div>
             <p>
-              El saldo en cuentas ya incluye {money(summary.reserved)} de fondos
-              reservados. Los gastos ya están descontados.
+              Cuentas disponibles + efectivo + ahorros + inversiones. Los fondos reservados quedan fuera del total.
             </p>
             {!!summary.historicalBase && (
               <p>
