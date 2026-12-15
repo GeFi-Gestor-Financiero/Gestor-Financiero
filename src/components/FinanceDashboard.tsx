@@ -9,7 +9,9 @@ import {
   EyeOff,
   Sun,
   Moon,
-  ArrowDownLeft,
+  Banknote,
+  Landmark,
+  TrendingDown,
   ArrowUpRight,
   ShoppingCart,
   Car,
@@ -27,7 +29,13 @@ import {
   ChevronRight,
 } from "lucide-react";
 import type { Transaction, Account, UserSettings } from "../types";
-import { balances, flow, direction, valueOfTx } from "../lib/ledger";
+import {
+  balances,
+  flow,
+  direction,
+  movementTone,
+  originalAmount,
+} from "../lib/ledger";
 import { localDate } from "../lib/transactionSync";
 import "./dashboard.css";
 const colors = [
@@ -48,6 +56,7 @@ const cash = (n: number) =>
     maximumFractionDigits: 2,
   }).format(n);
 type Props = {
+  investments: { name: string; value: number }[];
   settings: UserSettings;
   save: (s: UserSettings) => Promise<void>;
   accounts: Account[];
@@ -58,8 +67,15 @@ type Props = {
     expense: number;
     patrimonio: number;
     accountsTotal: number;
+    accounts: number;
+    max: number;
     cash: number;
     investment: number;
+    savings: number;
+    historicalBase: number;
+    bankOpenings: number;
+    accountChanges: number;
+    cashMovements: number;
     reserved: number;
   };
   month: number;
@@ -73,6 +89,7 @@ type Props = {
   register: (t: Omit<Transaction, "id" | "createdAt" | "uid">) => Promise<void>;
 };
 export default function Dashboard({
+  investments,
   settings,
   save,
   accounts,
@@ -88,7 +105,7 @@ export default function Dashboard({
   register,
 }: Props) {
   const [page, P] = useState(0),
-    [modal, M] = useState(""),
+    [modal, M] = useState(() => new URLSearchParams(window.location.search).get("desglose")==="1" ? "wealth" : ""),
     [kind, K] = useState<"Gasto" | "Ingreso" | "Transferencia">("Gasto"),
     [q, Q] = useState(""),
     [range, T] = useState(1),
@@ -123,11 +140,13 @@ export default function Dashboard({
         .toLowerCase()
         .includes(q.toLowerCase()),
   );
-  const byAccount = balances(accounts, rows),
-    unassigned =
-      summary.accountsTotal +
-      summary.cash -
-      [...byAccount.values()].reduce((a, b) => a + b, 0);
+  const byAccount = balances(accounts, rows);
+  const allocated = (cash: boolean) =>
+    accounts
+      .filter((a) => (a.tipo === "Efectivo") === cash)
+      .reduce((sum, a) => sum + (byAccount.get(a.id) || 0), 0);
+  const unassigned = summary.accountsTotal - allocated(false);
+  const otherCash = summary.cash - allocated(true);
   const income = summary.income,
     spent = summary.expense,
     balance = summary.patrimonio;
@@ -179,17 +198,36 @@ export default function Dashboard({
   const line = chart
     .map((y, i) => (i ? "L" : "M") + (i * 600) / days + " " + y)
     .join(" ");
-  const previous = localDate(new Date(year, month - 1, 1)).slice(0, 7);
-  const prior = rows.filter((t) => t.fecha.startsWith(previous)).map(flow);
-  const compare = (i: number, v: number) => {
-    const before = prior.reduce((s, x) => s + Math.max(0, i ? -x : x), 0);
-    return before
-      ? ((v / before - 1) * 100).toLocaleString("es-AR", {
-          maximumFractionDigits: 1,
-          signDisplay: "always",
-        }) + "%"
-      : "Sin datos";
-  };
+  const indicators = [
+    {
+      label: "En cuentas",
+      value: summary.accounts,
+      icon: Landmark,
+      tone: "neutral",
+      hint: "Disponible ahora",
+    },
+    {
+      label: "Efectivo",
+      value: summary.cash,
+      icon: Banknote,
+      tone: "green",
+      hint: "Saldo actual",
+    },
+    {
+      label: "Mayor gasto",
+      value: summary.max,
+      icon: TrendingDown,
+      tone: "red",
+      hint: label,
+    },
+    {
+      label: "Gasto total",
+      value: spent,
+      icon: ArrowUpRight,
+      tone: "red",
+      hint: label,
+    },
+  ];
   const add = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (busy) return;
@@ -352,6 +390,9 @@ export default function Dashboard({
               <h2>
                 {money(balance)} <span>ARS</span>
               </h2>
+              <button className="show-total" onClick={() => open("wealth")}>
+                Ver desglose del patrimonio <ArrowRight />
+              </button>
               <div className="flex">
                 <b className="gain">
                   <TrendingUp /> {money(total)}
@@ -406,51 +447,21 @@ export default function Dashboard({
                   </span>
                 ))}
               </div>
+              <div className="monthly-income">
+                Ingresos del mes <strong>{money(income)}</strong>
+              </div>
             </article>
             <div className="metrics">
-              {[income, spent].map((v, i) => (
-                <article key={i}>
+              {indicators.map(({ label, value, icon: Icon, tone, hint }) => (
+                <article key={label}>
                   <div className="flex">
-                    <b className={"icon " + (i ? "red" : "green")}>
-                      {i ? <ArrowUpRight /> : <ArrowDownLeft />}
+                    <b className={"icon " + tone}>
+                      <Icon />
                     </b>
-                    {i ? "Gastos del mes" : "Ingresos del mes"}
+                    {label}
                   </div>
-                  <h3>{money(v)}</h3>
-                  <div className="flex">
-                    <span className={i ? "red" : "green"}>
-                      {hide ? "—" : compare(i, v)}
-                    </span>{" "}
-                    vs. mes anterior
-                  </div>
-                  <svg viewBox="0 0 110 50">
-                    {Array.from({ length: 7 }, (_, j) => {
-                      const amount = history
-                        .filter(
-                          (t) =>
-                            Math.floor(
-                              ((Number(t.fecha.slice(8)) - 1) * 7) /
-                                new Date(year, month + 1, 0).getDate(),
-                            ) === j,
-                        )
-                        .reduce(
-                          (s, t) => s + Math.max(0, i ? -flow(t) : flow(t)),
-                          0,
-                        );
-                      const height = hide ? 3 : 3 + (45 * amount) / (v || 1);
-                      return (
-                        <rect
-                          key={j}
-                          x={j * 16}
-                          y={50 - height}
-                          width={9}
-                          height={height}
-                          rx={3}
-                          fill={i ? "#ff7386" : "#36d9aa"}
-                        />
-                      );
-                    })}
-                  </svg>
+                  <h3>{money(value)}</h3>
+                  <span className="metric-hint">{hint}</span>
                 </article>
               ))}
             </div>
@@ -509,10 +520,7 @@ export default function Dashboard({
                         Briefcase;
                 return (
                   <div className="row" key={t.id}>
-                    <b
-                      className="icon"
-                      style={{ color: colors[index] || colors[5] }}
-                    >
+                    <b className={"icon " + movementTone(t)}>
                       <Icon />
                     </b>
                     <div>
@@ -526,7 +534,7 @@ export default function Dashboard({
                     </div>
                     <div className={direction(t) > 0 ? "green" : ""}>
                       {direction(t) > 0 ? "+ " : direction(t) < 0 ? "− " : ""}
-                      {money(valueOfTx(t))}
+                      {hide ? "••••••" : originalAmount(t)}
                       <span>
                         {t.id.startsWith("local-") ? "Pendiente · " : ""}
                         {t.fecha.slice(5).split("-").reverse().join("/")}
@@ -590,9 +598,17 @@ export default function Dashboard({
               ))}
               {Math.abs(unassigned) >= 0.005 && (
                 <div className="row">
-                  Saldo sin asignar y ajustes anteriores
+                  Cuentas · Sin asignar y ajustes anteriores
                   <div>{money(unassigned)}</div>
                 </div>
+              )}
+              {Math.abs(otherCash) >= 0.005 && (
+                <div className="row">
+                  Efectivo sin asignar<div>{money(otherCash)}</div>
+                </div>
+              )}
+              {summary.reserved > 0 && (
+                <p>Fondos reservados en cuentas · {money(summary.reserved)}</p>
               )}
               {!accounts.length && (
                 <p>
@@ -617,8 +633,9 @@ export default function Dashboard({
                 <div>{money(summary.accountsTotal + summary.cash)}</div>
               </div>
               <p>
-                Los saldos incluyen todos los movimientos. Seleccioná una cuenta
-                para ver su historial mensual.
+                Los saldos incluyen todos los movimientos. Los ajustes
+                anteriores explican la diferencia entre las cuentas individuales
+                y el total del panel clásico.
               </p>
             </article>
           )}
@@ -630,7 +647,90 @@ export default function Dashboard({
           </button>
         </footer>
       </main>
-      {modal && (
+      {modal === "wealth" && (
+        <div
+          className="overlay"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) M("");
+          }}
+        >
+          <article
+            className="wealth"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Desglose del patrimonio"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") M("");
+            }}
+          >
+            <div className="flex">
+              <h4>Desglose del patrimonio</h4>
+              <button autoFocus aria-label="Cerrar" onClick={() => M("")}>
+                <X />
+              </button>
+            </div>
+            <p>Importes en pesos argentinos · {label}</p>
+            {[
+              {
+                name: "Cuentas",
+                amount: summary.accountsTotal,
+                items: [
+                  [
+                    "Saldos iniciales de bancos y billeteras",
+                    summary.bankOpenings,
+                  ],
+                  ["Base histórica fija", summary.historicalBase],
+                  ["Movimientos y ajustes", summary.accountChanges],
+                ],
+              },
+              {
+                name: "Efectivo",
+                amount: summary.cash,
+                items: [
+                  ["Saldo inicial", summary.cash - summary.cashMovements],
+                  ["Movimientos de efectivo", summary.cashMovements],
+                ],
+              },
+              {
+                name: "Inversiones",
+                amount: summary.investment,
+                items: investments
+                  .filter((i) => i.value !== 0)
+                  .map((i) => [i.name, i.value]),
+              },
+              { name: "Ahorros", amount: summary.savings, items: [] },
+            ].map(({ name, amount, items }) => (
+              <section key={name}>
+                <div className="part">
+                  <strong>{name}</strong>
+                  <strong>{money(amount)}</strong>
+                </div>
+                {items.map(([title, value]) => (
+                  <div className="part sub" key={title}>
+                    <span>{title}</span>
+                    <span>{money(Number(value))}</span>
+                  </div>
+                ))}
+              </section>
+            ))}
+            <div className="part total">
+              <strong>Patrimonio total</strong>
+              <strong>{money(balance)}</strong>
+            </div>
+            <p>
+              El saldo en cuentas ya incluye {money(summary.reserved)} de fondos
+              reservados. Los gastos ya están descontados.
+            </p>
+            {!!summary.historicalBase && (
+              <p>
+                La base fija se aplica porque hay movimientos de la versión
+                anterior. Revisá si los saldos iniciales ya incluían ese dinero.
+              </p>
+            )}
+          </article>
+        </div>
+      )}
+      {modal && modal !== "wealth" && (
         <div
           className="overlay"
           onMouseDown={(e) => {

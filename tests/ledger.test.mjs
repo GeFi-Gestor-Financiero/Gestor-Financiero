@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { balances, flow } from '../src/lib/ledger.ts'
+import { balances, flow, movementTone, originalAmount } from '../src/lib/ledger.ts'
 
 const accounts = ['Banco', 'Billetera', 'Efectivo'].map(id => ({id, tipo:id, saldoInicial:1000}))
 test('una transferencia redistribuye dinero sin generar gastos ni ingresos', () => {
@@ -20,4 +20,11 @@ test('los gastos consecutivos afectan solo a su cuenta y se excluyen los elimina
   assert.equal(totals.get('Banco'),800)
   assert.equal(totals.get('Billetera'),1000)
   assert.equal(totals.get('Efectivo'),1000)
+})
+
+test('el importe original no se convierte en la lista y los íconos siguen el tipo',()=>{
+ const t={moneda:'USD',monto:10.25,cotizacion:1200,categoria:'Gasto'}
+ assert.match(originalAmount(t),/USD\s*10,25/)
+ assert.equal(flow(t),-12300)
+ for (const [categoria,color] of Object.entries({Ingreso:'green','Ef+':'green',Gasto:'red','Ef-':'red',Inversion:'investment',Desinversion:'investment',Transferencia:'neutral'}))assert.equal(movementTone({categoria}),color)
 })

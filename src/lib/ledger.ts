@@ -42,3 +42,21 @@ export function flow(t: Transaction) {
     return -valueOfTx(t);
   return 0;
 }
+
+export function movementTone(t: Transaction) {
+  if (["Inversion", "Desinversion"].includes(t.categoria)) return "investment";
+  if (["Ingreso", "Ef+", "Efectivo"].includes(t.categoria)) return "green";
+  if (["Gasto", "Ef-", "Gasto efectivo"].includes(t.categoria)) return "red";
+  return "neutral";
+}
+export function originalAmount(t: Transaction) {
+  const currency = t.moneda || "ARS";
+  if (!/^[A-Za-z]{3}$/.test(currency)) return t.monto.toLocaleString("es-AR")+" "+currency;
+  return new Intl.NumberFormat("es-AR", {
+    style: "currency",
+    currency,
+    currencyDisplay: currency === "ARS" ? "symbol" : "code",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 8,
+  }).format(t.monto);
+}

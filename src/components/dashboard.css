@@ -678,3 +678,109 @@
 .gfpanel .period {
   text-transform: none;
 }
+.gfpanel .investment {
+  color: #ffda42;
+}
+.gfpanel.light .investment {
+  color: #977000;
+  background: #fff2af;
+}
+.gfpanel .neutral {
+  color: var(--accent);
+}
+.gfpanel .overview {
+  grid-template-columns: minmax(0, 1.13fr) minmax(0, 1fr);
+}
+.gfpanel .metrics {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.gfpanel .metrics article {
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.gfpanel .metrics h3 {
+  font-size: clamp(18px, 1.62vw, 26px);
+  letter-spacing: -0.6px;
+}
+.gfpanel .metric-hint {
+  font-size: 12px;
+}
+.gfpanel .monthly-income {
+  border-top: 1px solid #ffffff36;
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  padding-top: 10px;
+  margin-top: 10px;
+  font-size: 13px;
+}
+.gfpanel .monthly-income strong {
+  color: #91ffdf;
+}
+@media (max-width: 1170px) {
+  .gfpanel .metrics article {
+    padding: 13px;
+  }
+  .gfpanel .metrics .flex:first-child {
+    font-size: 12px;
+    gap: 7px;
+  }
+  .gfpanel .metrics .icon {
+    width: 29px;
+    height: 29px;
+  }
+}
+@media (max-width: 850px) {
+  .gfpanel .overview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .gfpanel .metrics {
+    gap: 10px;
+  }
+  .gfpanel .metric-hint {
+    font-size: 11px;
+  }
+  .gfpanel .metrics h3 {
+    font-size: clamp(15px, 4.3vw, 21px);
+  }
+}
+.gfpanel .hero .show-total {
+  padding: 0 0 10px;
+  width: fit-content;
+  font-size: 13px;
+  color: #fff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.gfpanel .wealth {
+  width: min(510px, 94vw);
+  max-height: 90dvh;
+  overflow: auto;
+}
+.gfpanel .wealth section {
+  padding: 10px 0;
+  border-top: 1px solid var(--edge);
+}
+.gfpanel .wealth .part {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+}
+.gfpanel .wealth .part :last-child {
+  white-space: nowrap;
+}
+.gfpanel .wealth .sub,
+.gfpanel .wealth p {
+  font-size: 12px;
+}
+.gfpanel .wealth .total {
+  padding: 14px 0;
+  border-top: 2px solid var(--accent);
+  font-size: 16px;
+  color: var(--accent);
+}
