@@ -8,10 +8,12 @@ export function direction(t: Transaction) {
     ? 1
     : -1;
 }
+export function openingBalance(a: Account) {
+  return (Number(a.saldoInicial) || 0) + (Number(a.balanceAdjustment) || 0);
+}
+
 export function balances(accounts: Account[], transactions: Transaction[]) {
-  const result = new Map(
-    accounts.map((a) => [a.id, Number(a.saldoInicial) || 0]),
-  );
+  const result = new Map(accounts.map((a) => [a.id, openingBalance(a)]));
   const add = (id: string | undefined, v: number) => {
     if (id && result.has(id)) result.set(id, result.get(id)! + v);
   };
@@ -51,7 +53,8 @@ export function movementTone(t: Transaction) {
 }
 export function originalAmount(t: Transaction) {
   const currency = t.moneda || "ARS";
-  if (!/^[A-Za-z]{3}$/.test(currency)) return t.monto.toLocaleString("es-AR")+" "+currency;
+  if (!/^[A-Za-z]{3}$/.test(currency))
+    return t.monto.toLocaleString("es-AR") + " " + currency;
   return new Intl.NumberFormat("es-AR", {
     style: "currency",
     currency,
@@ -59,4 +62,44 @@ export function originalAmount(t: Transaction) {
     minimumFractionDigits: 0,
     maximumFractionDigits: 8,
   }).format(t.monto);
+}
+
+export const cents = (value: number) => Math.round(value * 100);
+
+// The summary includes legacy and unallocated changes. Use the same available
+// totals here, preserving the other accounts and assigning only the remainder
+// to the first account of each group. Keep the order independent of names.
+export function availableBalances(
+  accounts: Account[],
+  rows: Transaction[],
+  summary: { accounts: number; cash: number },
+  reserves: { cuentaId?: string; monto: number }[] = [],
+) {
+  const raw = balances(accounts, rows);
+  const byAccount = new Map<string, number>();
+  const ordered = [...accounts].sort(
+    (a, b) => (a.createdAt || 0) - (b.createdAt || 0),
+  );
+  function distribute(cash: boolean, total: number) {
+    const [primary, ...others] = ordered.filter(
+      (a) => (a.tipo === "Efectivo") === cash,
+    );
+    if (!primary) return undefined;
+    let remainder = cents(total);
+    for (const a of others) {
+      const reserved = cash
+        ? 0
+        : reserves
+            .filter((r) => r.cuentaId === a.id)
+            .reduce((n, r) => n + Math.max(0, Number(r.monto) || 0), 0);
+      const amount = cents((raw.get(a.id) || 0) - reserved);
+      byAccount.set(a.id, amount / 100);
+      remainder -= amount;
+    }
+    byAccount.set(primary.id, remainder / 100);
+    return primary.id;
+  }
+  const bankId = distribute(false, summary.accounts);
+  const cashId = distribute(true, summary.cash);
+  return { byAccount, bankId, cashId };
 }

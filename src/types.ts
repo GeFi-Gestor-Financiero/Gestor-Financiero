@@ -22,7 +22,7 @@ export interface Transaction {
   loanRepaid?: number;
 }
 
-export interface Account { id: string; nombre: string; tipo: 'Banco' | 'Billetera' | 'Efectivo'; moneda: string; saldoInicial: number; activa: boolean; }
+export interface Account { id: string; nombre: string; tipo: 'Banco' | 'Billetera' | 'Efectivo'; moneda: string; saldoInicial: number; activa: boolean; balanceAdjustment?: number; createdAt?: number; }
 export interface FixedExpense { id: string; nombre: string; monto: number; moneda: string; categoria: string; cuentaId: string; frecuencia: 'Mensual' | 'Semanal' | 'Anual'; proximoVencimiento: string; estado: 'Pendiente' | 'Pagado'; }
 export interface LoanPayment { fecha: string; monto: number; nota?: string; }
 export interface Loan { id: string; persona: string; monto: number; moneda: string; motivo: string; fecha: string; estado: 'Pendiente' | 'Pagado'; cuentaId?: string; fechaEstimada?: string; pagos: LoanPayment[]; }

@@ -4,6 +4,7 @@ import {
   ArrowLeftRight,
   ChartPie,
   Wallet,
+  Pencil,
   Plus,
   Eye,
   EyeOff,
@@ -30,7 +31,8 @@ import {
 } from "lucide-react";
 import type { Transaction, Account, UserSettings } from "../types";
 import {
-  balances,
+  availableBalances,
+  cents,
   flow,
   direction,
   movementTone,
@@ -83,6 +85,12 @@ type Props = {
   period: (m: number, y: number) => void;
   classic: () => void;
   status: string;
+  editAccount: (
+    account: Account,
+    name: string,
+    delta: number,
+    offset?: Account,
+  ) => Promise<void>;
   create: (
     a: Pick<Account, "nombre" | "tipo" | "saldoInicial">,
   ) => Promise<void>;
@@ -102,10 +110,15 @@ export default function Dashboard({
   classic,
   status,
   create,
+  editAccount,
   register,
 }: Props) {
   const [page, P] = useState(0),
-    [modal, M] = useState(() => new URLSearchParams(window.location.search).get("desglose")==="1" ? "wealth" : ""),
+    [modal, M] = useState(() =>
+      new URLSearchParams(window.location.search).get("desglose") === "1"
+        ? "wealth"
+        : "",
+    ),
     [kind, K] = useState<"Gasto" | "Ingreso" | "Transferencia">("Gasto"),
     [q, Q] = useState(""),
     [range, T] = useState(1),
@@ -140,13 +153,31 @@ export default function Dashboard({
         .toLowerCase()
         .includes(q.toLowerCase()),
   );
-  const byAccount = balances(accounts, rows);
-  const allocated = (cash: boolean) =>
-    accounts
-      .filter((a) => (a.tipo === "Efectivo") === cash)
-      .reduce((sum, a) => sum + (byAccount.get(a.id) || 0), 0);
-  const unassigned = summary.accountsTotal - allocated(false);
-  const otherCash = summary.cash - allocated(true);
+  const { byAccount, bankId, cashId } = availableBalances(
+    accounts,
+    rows,
+    summary,
+    settings.reservedFunds,
+  );
+  const [editing, setEditing] = useState<{
+    account: Account;
+    before: number;
+  } | null>(null);
+  const [draft, setDraft] = useState("");
+  const [offsetId, setOffsetId] = useState("");
+  const offset = accounts.find((a) => a.id === offsetId);
+  const changeAmount =
+    editing && draft !== ""
+      ? (cents(Number(draft)) - cents(editing.before)) / 100
+      : 0;
+  const available = summary.accounts + summary.cash;
+  const startEdit = (a: Account) => {
+    const before = byAccount.get(a.id) ?? 0;
+    setEditing({ account: a, before });
+    setDraft(before.toFixed(2));
+    setOffsetId("");
+    open("edit");
+  };
   const income = summary.income,
     spent = summary.expense,
     balance = summary.patrimonio;
@@ -159,12 +190,12 @@ export default function Dashboard({
   const parts = [...groups]
     .sort((a, b) => b[1] - a[1])
     .map(([name, v], i) => ({ name, v, i }));
-  let offset = 0;
+  let angle = 0;
   const donut = parts
     .map(({ i, v }) => {
-      const start = offset;
-      offset += (360 * v) / spent;
-      return colors[i % 6] + " " + start + "deg " + offset + "deg";
+      const start = angle;
+      angle += (360 * v) / spent;
+      return colors[i % 6] + " " + start + "deg " + angle + "deg";
     })
     .join(",");
   const goto = (i: number) => {
@@ -238,9 +269,46 @@ export default function Dashboard({
       amount = Number(get("amount")),
       title = get("name").trim();
     try {
-      if (!Number.isFinite(amount) || amount < 0)
+      if (!Number.isFinite(amount) || (modal !== "edit" && amount < 0))
         throw Error("Revisá el importe.");
-      if (modal === "account") {
+      if (modal === "edit" && editing) {
+        const old = editing.account;
+        if (
+          !title ||
+          accounts.some(
+            (a) =>
+              a.id !== old.id &&
+              a.nombre.trim().toLowerCase() === title.toLowerCase(),
+          )
+        )
+          throw Error("Ingresá un nombre único.");
+        if (byAccount.get(old.id) !== editing.before || (offsetId && !offset))
+          throw Error("Los saldos cambiaron. Volvé a abrir la edición.");
+        if (
+          offset &&
+          changeAmount > 0 &&
+          changeAmount > (byAccount.get(offset.id) ?? 0)
+        )
+          throw Error("El saldo de la otra cuenta es insuficiente.");
+        if (
+          changeAmount &&
+          old.tipo !== "Efectivo" &&
+          summary.accountsTotal -
+            summary.reserved +
+            (offset ? 0 : changeAmount) <
+            -0.001
+        )
+          throw Error(
+            "Revisá los fondos reservados antes de reducir el saldo.",
+          );
+        await editAccount(
+          old,
+          title,
+          changeAmount,
+          changeAmount ? offset : undefined,
+        );
+        S("Cuenta actualizada");
+      } else if (modal === "account") {
         if (
           !title ||
           accounts.some(
@@ -260,17 +328,16 @@ export default function Dashboard({
           to = get("to"),
           transfer = kind === "Transferencia",
           fecha = get("date");
-        if (transfer && from === "unassigned" && to === "unassigned")
-          throw Error("Elegí una cuenta de destino.");
-        if (transfer && (!from || !to || from === to))
-          throw Error("Elegí dos cuentas distintas.");
-        if (transfer && from === "unassigned" && amount > unassigned + 0.00001)
-          throw Error("Saldo sin asignar insuficiente.");
         if (
           transfer &&
-          from !== "unassigned" &&
-          amount > (byAccount.get(from) || 0) + 0.00001
+          (!from ||
+            !to ||
+            from === to ||
+            !byAccount.has(from) ||
+            !byAccount.has(to))
         )
+          throw Error("Elegí dos cuentas distintas.");
+        if (transfer && cents(amount) > cents(byAccount.get(from) || 0))
           throw Error("Saldo insuficiente en la cuenta de origen.");
         const cashAccount =
           accounts.find((a) => a.id === from)?.tipo === "Efectivo";
@@ -583,40 +650,55 @@ export default function Dashboard({
                 </button>
               </div>
               {accounts.map((a) => (
-                <div key={a.id} className="row">
+                <div key={a.id} className="row account-line">
                   <Wallet />
                   <button
+                    className="account-name"
                     onClick={() => {
                       goto(1);
                       A(a.id);
                     }}
                   >
-                    {a.nombre} · {a.tipo}
+                    <strong>{a.nombre}</strong>
+                    <span>
+                      {a.tipo}
+                      {a.id === bankId ? " · Principal" : ""}
+                    </span>
                   </button>
-                  <div>{money(byAccount.get(a.id) || 0)}</div>
+                  <strong>{money(byAccount.get(a.id) ?? 0)}</strong>
+                  <button
+                    type="button"
+                    className="edit-account"
+                    aria-label={"Editar " + a.nombre}
+                    title="Editar nombre y saldo"
+                    onClick={() => startEdit(a)}
+                  >
+                    <Pencil />
+                  </button>
                 </div>
               ))}
-              {Math.abs(unassigned) >= 0.005 && (
+              {!bankId && summary.accounts !== 0 && (
                 <div className="row">
-                  Cuentas · Sin asignar y ajustes anteriores
-                  <div>{money(unassigned)}</div>
+                  En cuentas<div>{money(summary.accounts)}</div>
                 </div>
               )}
-              {Math.abs(otherCash) >= 0.005 && (
+              {!cashId && summary.cash !== 0 && (
                 <div className="row">
-                  Efectivo sin asignar<div>{money(otherCash)}</div>
+                  Efectivo<div>{money(summary.cash)}</div>
                 </div>
               )}
               {summary.reserved > 0 && (
-                <p>Fondos reservados en cuentas · {money(summary.reserved)}</p>
+                <p>
+                  Fondos reservados · {money(summary.reserved)} (fuera del
+                  disponible)
+                </p>
               )}
               {!accounts.length && (
                 <p>
                   Agregá tu banco, billetera o efectivo para separar tus saldos.
                 </p>
               )}
-              {(accounts.length > 1 ||
-                (accounts.length > 0 && unassigned > 0)) && (
+              {accounts.length > 1 && (
                 <button
                   className="link"
                   onClick={() => {
@@ -629,13 +711,19 @@ export default function Dashboard({
                 </button>
               )}
               <div className="row">
-                Total en cuentas y efectivo
-                <div>{money(summary.accountsTotal + summary.cash)}</div>
+                Disponible en cuentas
+                <div>{money(summary.accounts)}</div>
+              </div>
+              <div className="row">
+                Efectivo<div>{money(summary.cash)}</div>
+              </div>
+              <div className="row">
+                Total disponible<div>{money(available)}</div>
               </div>
               <p>
-                Los saldos incluyen todos los movimientos. Los ajustes
-                anteriores explican la diferencia entre las cuentas individuales
-                y el total del panel clásico.
+                La cuenta principal refleja la diferencia entre el disponible
+                del resumen y los saldos de las otras cuentas. Tocá el lápiz
+                para editar o redistribuir.
               </p>
             </article>
           )}
@@ -676,7 +764,7 @@ export default function Dashboard({
                 amount: summary.accountsTotal,
                 items: [
                   [
-                    "Saldos iniciales de bancos y billeteras",
+                    "Saldos iniciales y ajustes de cuentas",
                     summary.bankOpenings,
                   ],
                   ["Base histórica fija", summary.historicalBase],
@@ -687,7 +775,10 @@ export default function Dashboard({
                 name: "Efectivo",
                 amount: summary.cash,
                 items: [
-                  ["Saldo inicial", summary.cash - summary.cashMovements],
+                  [
+                    "Saldo inicial y ajustes",
+                    summary.cash - summary.cashMovements,
+                  ],
                   ["Movimientos de efectivo", summary.cashMovements],
                 ],
               },
@@ -747,7 +838,11 @@ export default function Dashboard({
           >
             <div className="flex">
               <h4>
-                {modal === "account" ? "Agregar cuenta" : "Nuevo movimiento"}
+                {modal === "edit"
+                  ? "Editar cuenta"
+                  : modal === "account"
+                    ? "Agregar cuenta"
+                    : "Nuevo movimiento"}
               </h4>
               <button
                 type="button"
@@ -758,7 +853,78 @@ export default function Dashboard({
                 <X />
               </button>
             </div>
-            {modal === "account" ? (
+            {modal === "edit" && editing ? (
+              <>
+                <label>
+                  Nombre
+                  <input
+                    autoFocus
+                    required
+                    name="name"
+                    defaultValue={editing.account.nombre}
+                    maxLength={50}
+                  />
+                </label>
+                <label>
+                  Saldo disponible en pesos
+                  <input
+                    required
+                    type={hide ? "password" : "number"}
+                    inputMode="decimal"
+                    step=".01"
+                    name="amount"
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                  />
+                </label>
+                {changeAmount !== 0 && (
+                  <>
+                    <label>
+                      Cómo aplicar la diferencia
+                      <select
+                        value={offsetId}
+                        onChange={(e) => setOffsetId(e.target.value)}
+                      >
+                        <option value="">
+                          Corregir el saldo y el patrimonio
+                        </option>
+                        {accounts
+                          .filter(
+                            (a) =>
+                              a.id !== editing.account.id &&
+                              (a.tipo === "Efectivo") ===
+                                (editing.account.tipo === "Efectivo"),
+                          )
+                          .map((a) => (
+                            <option key={a.id} value={a.id}>
+                              Redistribuir con {a.nombre}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                    <p role="status">
+                      {offset
+                        ? offset.nombre +
+                          " quedará en " +
+                          money(
+                            (byAccount.get(offset.id) || 0) - changeAmount,
+                          ) +
+                          ". El patrimonio no cambia."
+                        : "El patrimonio pasará de " +
+                          money(balance) +
+                          " a " +
+                          money(balance + changeAmount) +
+                          "."}
+                    </p>
+                  </>
+                )}
+                <p>
+                  Disponible después del cambio ·{" "}
+                  {money(available + (offset ? 0 : changeAmount))}. Se conservan
+                  los movimientos.
+                </p>
+              </>
+            ) : modal === "account" ? (
               <>
                 <label>
                   Nombre
@@ -855,13 +1021,11 @@ export default function Dashboard({
                   <select
                     name="from"
                     required={kind === "Transferencia"}
-                    defaultValue={account || accounts[0]?.id || ""}
+                    defaultValue={account || bankId || cashId || ""}
                   >
-                    <option
-                      value={kind === "Transferencia" ? "unassigned" : ""}
-                    >
-                      Sin asignar
-                    </option>
+                    {!bankId && kind !== "Transferencia" && (
+                      <option value="">Sin cuenta</option>
+                    )}
                     {accounts.map((a) => (
                       <option value={a.id} key={a.id}>
                         {a.nombre}
@@ -874,7 +1038,7 @@ export default function Dashboard({
                     Hasta
                     <select name="to" required defaultValue="">
                       <option value="">Seleccionar destino</option>
-                      <option value="unassigned">Sin asignar</option>
+
                       {accounts.map((a) => (
                         <option value={a.id} key={a.id}>
                           {a.nombre}
@@ -899,9 +1063,11 @@ export default function Dashboard({
             <button disabled={busy} className="primary">
               {busy
                 ? "Guardando…"
-                : modal === "account"
-                  ? "Crear cuenta"
-                  : "Registrar " + kind.toLowerCase()}
+                : modal === "edit"
+                  ? "Guardar cambios"
+                  : modal === "account"
+                    ? "Crear cuenta"
+                    : "Registrar " + kind.toLowerCase()}
             </button>
           </form>
         </div>

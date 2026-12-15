@@ -784,3 +784,29 @@
   font-size: 16px;
   color: var(--accent);
 }
+.gfpanel .account-line {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+}
+.gfpanel .account-line .account-name {
+  display: block;
+  min-width: 0;
+  text-align: left;
+  padding: 5px;
+}
+.gfpanel .account-line .edit-account {
+  color: var(--accent);
+  background: #578cff16;
+  padding: 11px;
+}
+@media (max-width: 550px) {
+  .gfpanel .account-line {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .gfpanel .account-line > svg {
+    display: none;
+  }
+  .gfpanel .account-line .account-name {
+    padding: 4px 0;
+  }
+}

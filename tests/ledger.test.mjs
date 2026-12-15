@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { balances, flow, movementTone, originalAmount } from '../src/lib/ledger.ts'
+import { availableBalances, balances, flow, movementTone, originalAmount } from '../src/lib/ledger.ts'
 
 const accounts = ['Banco', 'Billetera', 'Efectivo'].map(id => ({id, tipo:id, saldoInicial:1000}))
 test('una transferencia redistribuye dinero sin generar gastos ni ingresos', () => {
@@ -27,4 +27,18 @@ test('el importe original no se convierte en la lista y los íconos siguen el ti
  assert.match(originalAmount(t),/USD\s*10,25/)
  assert.equal(flow(t),-12300)
  for (const [categoria,color] of Object.entries({Ingreso:'green','Ef+':'green',Gasto:'red','Ef-':'red',Inversion:'investment',Desinversion:'investment',Transferencia:'neutral'}))assert.equal(movementTone({categoria}),color)
+})
+
+test('el disponible se reconcilia por separado para billeteras y efectivo',()=>{
+ const records=[{id:'cash',tipo:'Efectivo',saldoInicial:0},{id:'mp',tipo:'Banco',saldoInicial:1000},{id:'other',tipo:'Banco',saldoInicial:80}]
+ const rows=[{categoria:'Gasto',monto:45,cuentaOrigen:'cash'},{categoria:'Ingreso',monto:800,cuentaOrigen:'mp'}]
+ const totals=availableBalances(records,rows,{accounts:500,cash:0})
+ assert.equal(totals.byAccount.get('cash'),0)
+ assert.equal(totals.byAccount.get('mp'),420)
+ assert.equal(totals.byAccount.get('other'),80)
+ records[2].balanceAdjustment=20
+ assert.equal(availableBalances(records,rows,{accounts:520,cash:0}).byAccount.get('mp'),420)
+ const moved=availableBalances(records,rows,{accounts:500,cash:0})
+ assert.equal(moved.byAccount.get('mp'),400)
+ assert.equal(moved.byAccount.get('other'),100)
 })

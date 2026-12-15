@@ -1,8 +1,9 @@
+import {openingBalance} from './lib/ledger';
 import Dashboard from './components/FinanceDashboard';
 import { mergeTransactions, localDate } from './lib/transactionSync';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { User, deleteUser, onAuthStateChanged, sendPasswordResetEmail, signOut } from 'firebase/auth';
-import { addDoc, collection, deleteDoc, doc, getDocs, onSnapshot, orderBy, query, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
+import { addDoc, collection, deleteDoc, doc, getDocs, onSnapshot, orderBy, query, setDoc, updateDoc, writeBatch, runTransaction } from 'firebase/firestore';
 import { Download, Plus, ExternalLink, Link as LinkIcon, Trash2, X, Pencil, LayoutDashboard, ReceiptText, Target, CalendarDays, HandCoins, Settings, CircleHelp, LogOut } from 'lucide-react';
 import { auth, db } from './firebase';
 import { Account, Loan, FixedExpense, IolInvestmentSnapshot, MonthlyClosure, Transaction, UserSettings } from './types';
@@ -270,10 +271,10 @@ export default function App() {
    if(!correction&&(t.categoria==='Gasto'||t.categoria==='Ef-'||t.categoria==='Gasto efectivo'))cumulativeExpense+=value;
    if(isCurrent){if(!correction&&(t.categoria==='Ingreso'||t.categoria==='Ef+'))income+=value;if(!correction&&(t.categoria==='Gasto'||t.categoria==='Ef-'||t.categoria==='Gasto efectivo'))expense+=value;if(!correction&&t.categoria==='Inversion')investment+=value;if(!correction&&t.categoria==='Desinversion')investment-=value;}
   });
-  const spent=active.filter(t=>!isBalanceCorrection(t)&&(t.categoria==='Gasto'||t.categoria==='Ef-'||t.categoria==='Gasto efectivo')).map(toArs),cash=accounts.filter(a=>a.tipo==='Efectivo').reduce((n,a)=>n+Number(a.saldoInicial||0),0)+cashMovements;
+  const spent=active.filter(t=>!isBalanceCorrection(t)&&(t.categoria==='Gasto'||t.categoria==='Ef-'||t.categoria==='Gasto efectivo')).map(toArs),cash=accounts.filter(a=>a.tipo==='Efectivo').reduce((n,a)=>n+openingBalance(a),0)+cashMovements;
    // Preserve the classic calculation and expose the exact terms for reconciliation.
    const historicalBase=txs.some(item=>item.balanceOrigin==='baseline'||item.balanceOrigin===undefined)?18537.08:0;
-   const bankOpenings=accounts.filter(a=>a.tipo!=='Efectivo').reduce((n,a)=>n+Number(a.saldoInicial||0),0);
+   const bankOpenings=accounts.filter(a=>a.tipo!=='Efectivo').reduce((n,a)=>n+openingBalance(a),0);
    const accountChanges=txs.reduce((total,item)=>total+Number(item.accountDelta||0),0);
    const accountBalance=bankOpenings+historicalBase+accountChanges;
    const reserved=(settings.reservedFunds||[]).reduce((sum,item)=>sum+Math.max(0,Number(item.monto||0)),0);
@@ -293,12 +294,27 @@ export default function App() {
   if(useMobileConcept&&(loading||(!user&&!allowMobileLogin)))return <main className="mc-session-resume" aria-label="Restaurando sesión" role="status"><img src={`${import.meta.env.BASE_URL}pwa-icon-compact-v2.svg`} alt=""/></main>;
  if(!useMobileConcept&&loading)return <main className="gefi-splash" aria-label="Gestor Financiero"><div className="gefi-splash-grid" aria-hidden="true"/><section className="gefi-splash-content"><div className="gefi-splash-mark"><span className="gefi-splash-orbit" aria-hidden="true"/><span className="gefi-splash-orbit gefi-splash-orbit-secondary" aria-hidden="true"/><img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="Logo de Gestor Financiero"/></div><div className="gefi-splash-brand"><strong>GeFi</strong><span>GESTOR FINANCIERO</span></div><div className="gefi-splash-equalizer" aria-hidden="true"><i/><i/><i/></div>{isPageReload&&<span className="gefi-splash-caption" role="status">Actualizando tus datos</span>}</section></main>;
  if(!user)return <><Login mobileConcept={useMobileConcept} onLoginSuccess={()=>{}} darkMode={settings.darkMode} onToggleDarkMode={()=>saveSettings({...settings,darkMode:!settings.darkMode})} onOpenSupport={()=>setShowSupport(true)}/><SupportModal open={showSupport} onClose={()=>setShowSupport(false)} source={useMobileConcept?'mobile-login':'web-login'}/></>;
- const addAccount=async(data?:{nombre:string;tipo:Account['tipo'];saldoInicial:number})=>{let values=data;if(!values){const nombre=prompt('Nombre de la cuenta');if(!nombre?.trim())return;const rawTipo=prompt('Tipo: Banco, Billetera o Efectivo','Banco')||'Banco';const saldo=Number(prompt('Saldo inicial (en moneda de la cuenta)','0'));values={nombre:nombre.trim(),tipo:(['Banco','Billetera','Efectivo'].includes(rawTipo)?rawTipo:'Banco') as Account['tipo'],saldoInicial:isFinite(saldo)?saldo:0}}const id=crypto.randomUUID(), account:Account={id,nombre:values.nombre.trim(),tipo:values.tipo,moneda:classic?settings.monedaBase:'ARS',saldoInicial:values.saldoInicial,activa:true};if(!account.nombre||!Number.isFinite(account.saldoInicial)||account.saldoInicial<0)throw new Error('Revisá el nombre y saldo inicial.');
+ const addAccount=async(data?:{nombre:string;tipo:Account['tipo'];saldoInicial:number})=>{let values=data;if(!values){const nombre=prompt('Nombre de la cuenta');if(!nombre?.trim())return;const rawTipo=prompt('Tipo: Banco, Billetera o Efectivo','Banco')||'Banco';const saldo=Number(prompt('Saldo inicial (en moneda de la cuenta)','0'));values={nombre:nombre.trim(),tipo:(['Banco','Billetera','Efectivo'].includes(rawTipo)?rawTipo:'Banco') as Account['tipo'],saldoInicial:isFinite(saldo)?saldo:0}}const id=crypto.randomUUID(), account:Account={id,nombre:values.nombre.trim(),tipo:values.tipo,moneda:classic?settings.monedaBase:'ARS',saldoInicial:values.saldoInicial,activa:true,createdAt:Date.now()};if(!account.nombre||!Number.isFinite(account.saldoInicial)||account.saldoInicial<0)throw new Error('Revisá el nombre y saldo inicial.');
  if(!navigator.onLine)throw new Error('Conectate a Internet para crear la cuenta.');
  const write=setDoc(doc(db,'users',user.uid,'accounts',id),account);
  setAccounts(p=>[...p,account]);
  try{await write}catch{setAccounts(p=>p.filter(a=>a.id!==id));setSyncError('No se pudo guardar la cuenta. Revisá tu conexión.');throw new Error('No se pudo guardar la cuenta. Volvé a intentar.') }};
 
+ const editAccount=async(previous:Account,name:string,delta:number,offset?:Account)=>{
+  if(!user||!navigator.onLine)throw Error('Conectate para guardar los cambios.');
+  const targets=offset?[previous,offset]:[previous];
+  if(targets.some(a=>a.id.startsWith('local-')))throw Error('Esperá a que se sincronice la cuenta.');
+  const refs=targets.map(a=>doc(db,'users',user.uid,'accounts',a.id));
+  await runTransaction(db,async tx=>{
+   const snapshots=await Promise.all(refs.map(ref=>tx.get(ref)));
+   snapshots.forEach((snapshot,i)=>{
+    const data=snapshot.data(),old=targets[i];
+    if(!data||data.nombre!==old.nombre||data.saldoInicial!==old.saldoInicial||Number(data.balanceAdjustment||0)!==Number(old.balanceAdjustment||0))throw Error('La cuenta cambió. Cerrá y volvé a abrir la edición.');
+    const adjustment=Number(data.balanceAdjustment||0)+(i===0?delta:-delta);
+    tx.update(refs[i],{...(i===0?{nombre:name}:{}),...(delta?{balanceAdjustment:Math.round(adjustment*100)/100}:{})});
+   });
+  });
+ };
  const deleteAccount=async(id:string)=>{if(txs.some(t=>t.cuentaOrigen===id||t.cuentaDestino===id)){alert('Esta cuenta tiene movimientos asociados.');return}setAccounts(p=>p.filter(x=>x.id!==id));if(!id.startsWith('local-'))await deleteDoc(doc(db,'users',user.uid,'accounts',id)).catch(()=>undefined)};
  const addFixed=async(data?:{nombre:string;monto:number})=>{if(!data||typeof data.nombre!=='string'||!data.nombre.trim()||!Number.isFinite(data.monto)||data.monto<=0){setFixedFormError('');setFixedFormOpen(true);return}const expense:FixedExpense={id:`local-${crypto.randomUUID()}`,nombre:data.nombre.trim(),monto:data.monto,moneda:settings.monedaBase,categoria:'General',cuentaId:accounts[0]?.id||'',frecuencia:'Mensual',proximoVencimiento:today(),estado:'Pendiente'};setFixed(p=>[...p,expense]);setFixedDraft({nombre:'',monto:''});setFixedFormOpen(false);try{await addDoc(collection(db,'users',user.uid,'fixedExpenses'),{...expense,id:undefined})}catch{}};
  const deleteFixed=async(id:string)=>{setFixed(p=>p.filter(x=>x.id!==id));if(!id.startsWith('local-')) await deleteDoc(doc(db,'users',user.uid,'fixedExpenses',id)).catch(()=>undefined)};
@@ -337,7 +353,7 @@ export default function App() {
  const displayName=(user.displayName||user.email?.split('@')[0]||'usuario').trim().split(/\s+/).slice(0,2).join(' ');
  const receipt=lastEntry && currentTxs.find(t=>t.id===lastEntry || t.id===`local-${lastEntry}`);
 
- if(!classic)return <Dashboard investments={investmentBreakdown} name={displayName} accounts={accounts} rows={currentTxs} settings={settings} save={saveSettings} summary={summary} month={month} year={year} period={(m,y)=>{setMonth(m);setYear(y)}} status={syncError||(hasPending?'Movimientos pendientes de sincronización':!isOnline?'Sin conexión':'')} register={addTx} create={addAccount} classic={()=>{setClassic(true);window.scrollTo(0,0)}}/>;
+ if(!classic)return <Dashboard editAccount={editAccount} investments={investmentBreakdown} name={displayName} accounts={accounts} rows={currentTxs} settings={settings} save={saveSettings} summary={summary} month={month} year={year} period={(m,y)=>{setMonth(m);setYear(y)}} status={syncError||(hasPending?'Movimientos pendientes de sincronización':!isOnline?'Sin conexión':'')} register={addTx} create={addAccount} classic={()=>{setClassic(true);window.scrollTo(0,0)}}/>;
  const back=<button type="button" onClick={()=>{setClassic(false);window.scrollTo(0,0)}} className="fixed bottom-24 right-3 z-40 rounded-full bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-lg">← Resumen GeFi</button>;
  if(useMobileConcept)return <>{back}{hasPending&&<div role="status" className="fixed top-0 inset-x-0 z-[200] bg-amber-100 text-amber-950 text-xs text-center p-2 pointer-events-none">{syncError || "Movimientos pendientes de sincronización"}</div>}<MobileConcept userName={user.displayName||user.email?.split('@')[0]||'Usuario'} userEmail={user.email||''} userPhotoURL={user.photoURL||undefined} isAnonymousUser={user.isAnonymous} summary={summary} transactions={active} historyTransactions={currentTxs} accounts={accounts} loans={groupedLoans.flat()} investmentBreakdown={investmentBreakdown} settings={settings} onAddTransaction={addTx} onDeleteTransaction={deleteTx} onEditTransaction={editTx} onAddAccount={addAccount} onDeleteAccount={deleteAccount} onSaveSettings={saveSettings} onRepayLoan={repayLoan} onAddLoan={addLoan} onRepayPerson={repayPerson} onWithdrawInvestment={withdrawInvestment} onClearInvestmentBalance={clearInvestmentBalance} onCorrectBalance={correctBalance} onExport={exportAll} onMigrateToAccount={beginAccountMigration} onResetPassword={()=>user.email?sendPasswordResetEmail(auth,user.email):Promise.resolve()} onResetData={resetAllData} onDeleteUserAccount={removeAccount} onLogout={logout} onOpenSupport={()=>setShowSupport(true)}/><SupportModal open={showSupport} onClose={()=>setShowSupport(false)} initialName={user.displayName} initialEmail={user.email} language={settings.language||'es'} source="mobile-app"/></>;
   return <div className="gefi-shell min-h-[100dvh] overflow-x-hidden text-slate-800 dark:text-slate-100">{back}<DesktopSidebar userName={displayName} onSettings={()=>setShowSettings(true)} onHelp={()=>setShowHelp(true)} onLogout={logout}/><div className="gefi-desktop-workspace"><Header user={user} selectedMonth={month} selectedYear={year} onMonthChange={setMonth} onYearChange={setYear} onLogout={logout} darkMode={settings.darkMode} onToggleDarkMode={()=>saveSettings({...settings,darkMode:!settings.darkMode})} hideBalances={settings.hideBalances} onToggleHideBalances={()=>saveSettings({...settings,hideBalances:!settings.hideBalances})} onOpenSettings={()=>setShowSettings(true)} onOpenAccount={()=>setShowAccount(true)}/><main className="gefi-main mx-auto max-w-7xl px-3 sm:px-6">
