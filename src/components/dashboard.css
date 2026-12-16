@@ -876,3 +876,23 @@
 .gfpanel + .gefi-settings-overlay .gefi-setting-toggle small {
   font-size: 12px;
 }
+.gfpanel .loan {color:#c19bff}
+.gfpanel.light .loan {color:#7935ca}
+.gfpanel .debts {overflow-wrap:anywhere}
+.gfpanel .debts span {display:block;color:var(--mut);font-size:12px;margin:5px 0}
+.gfpanel .debts summary,.gfpanel .debt-head,.gfpanel .debt-actions {display:flex;align-items:center;justify-content:space-between;gap:10px}
+.gfpanel .debts summary {cursor:pointer;list-style:none;padding:16px 0}
+.gfpanel .debts summary::-webkit-details-marker {display:none}
+.gfpanel .debts summary div {flex:1}
+.gfpanel .debts details {border-top:1px solid var(--edge);margin-top:12px}
+.gfpanel .debts details[open] summary>svg {transform:rotate(180deg)}
+.gfpanel .debt-item {background:var(--bg);border-radius:14px;padding:15px;margin:10px 0}
+.gfpanel .debt-head,.gfpanel .debt-actions {flex-wrap:wrap}
+.gfpanel .debts .overlay {z-index:20;padding:12px 0}
+.gfpanel .debts [role=alert] {color:#fa6479}
+@media(max-width:760px){
+ .gfpanel aside button {min-width:0;flex:1;padding:7px 0;font-size:clamp(8px,2.4vw,11px);letter-spacing:-.2px}
+ .gfpanel aside button:nth-of-type(2){flex:1.32}
+ .gfpanel aside button:nth-of-type(3),.gfpanel aside button:nth-of-type(5){flex:1.15}
+ .gfpanel .debts .primary {padding:11px;font-size:12px}
+}

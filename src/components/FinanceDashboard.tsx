@@ -1,3 +1,5 @@
+import Loans from "./Loans";
+import type { LoanAction } from "../lib/loans";
 import { useAccountNames } from "../lib/useAccountNames";
 import { writeMessage, isDailyWriteLimit } from "../lib/writeErrors";
 import React, { useState } from "react";
@@ -6,6 +8,7 @@ import {
   ArrowLeftRight,
   ChartPie,
   Wallet,
+  HandCoins,
   Pencil,
   Star,
   Plus,
@@ -32,7 +35,7 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
-import type { Transaction, Account, UserSettings } from "../types";
+import type { Transaction, Account, UserSettings, Loan } from "../types";
 import {
   availableBalances,
   cents,
@@ -51,8 +54,8 @@ const colors = [
   "#fc759c",
   "#3bd89e",
 ];
-const nav = ["Resumen", "Movimientos", "Categorías", "Cuentas"],
-  ni = [LayoutDashboard, ArrowLeftRight, ChartPie, Wallet];
+const nav = ["Resumen", "Movimientos", "Categorías", "Cuentas", "Préstamos"],
+  ni = [LayoutDashboard, ArrowLeftRight, ChartPie, Wallet, HandCoins];
 const cash = (n: number) =>
   new Intl.NumberFormat("es-AR", {
     style: "currency",
@@ -61,6 +64,8 @@ const cash = (n: number) =>
     maximumFractionDigits: 2,
   }).format(n);
 type Props = {
+  loans: Loan[];
+  submitLoan: (action: LoanAction) => Promise<void>;
   ownerId: string;
   investments: { name: string; value: number }[];
   settings: UserSettings;
@@ -105,6 +110,8 @@ type Props = {
 };
 export default function Dashboard({
   ownerId,
+  loans,
+  submitLoan,
   investments,
   settings,
   save,
@@ -534,27 +541,37 @@ export default function Dashboard({
           >
             {light ? <Moon /> : <Sun />}
           </button>
-          <button className="primary" onClick={() => open("entry")}>
-            <Plus />
-            Nuevo movimiento
-          </button>
+          {page !== 4 && (
+            <button className="primary" onClick={() => open("entry")}>
+              <Plus />
+              Nuevo movimiento
+            </button>
+          )}
         </header>
-        <div className="flex period">
-          <button aria-label="Mes anterior" onClick={() => change(-1)}>
-            <ChevronLeft />
-          </button>
-          {label}
-          <button aria-label="Mes siguiente" onClick={() => change(1)}>
-            <ChevronRight />
-          </button>
-          <button
-            aria-label="Alternar saldos"
-            onClick={() => save({ ...settings, hideBalances: !hide })}
-          >
-            {hide ? <EyeOff /> : <Eye />}
-          </button>
-        </div>
-        {status && <p role="status">{names.pending.size && status === "Cambios sincronizados" ? "Hay nombres de cuentas pendientes de sincronización" : status}</p>}
+        {page !== 4 && (
+          <div className="flex period">
+            <button aria-label="Mes anterior" onClick={() => change(-1)}>
+              <ChevronLeft />
+            </button>
+            {label}
+            <button aria-label="Mes siguiente" onClick={() => change(1)}>
+              <ChevronRight />
+            </button>
+            <button
+              aria-label="Alternar saldos"
+              onClick={() => save({ ...settings, hideBalances: !hide })}
+            >
+              {hide ? <EyeOff /> : <Eye />}
+            </button>
+          </div>
+        )}
+        {status && (
+          <p role="status">
+            {names.pending.size && status === "Cambios sincronizados"
+              ? "Hay nombres de cuentas pendientes de sincronización"
+              : status}
+          </p>
+        )}
         {!page && (
           <section className="overview">
             <article className="hero">
@@ -699,10 +716,13 @@ export default function Dashboard({
                     "Comidas",
                   ].indexOf(c),
                   Icon =
-                    t.categoria === "Transferencia"
-                      ? ArrowLeftRight
-                      : [ShoppingCart, House, Car, Gamepad2, Utensils][index] ||
-                        Briefcase;
+                    t.categoria === "Prestamo"
+                      ? HandCoins
+                      : t.categoria === "Transferencia"
+                        ? ArrowLeftRight
+                        : [ShoppingCart, House, Car, Gamepad2, Utensils][
+                            index
+                          ] || Briefcase;
                 return (
                   <div className="row" key={t.id}>
                     <b className={"icon " + movementTone(t)}>
@@ -711,13 +731,21 @@ export default function Dashboard({
                     <div>
                       {t.motivo || c}
                       <span>
-                        {c} · {bank(t.cuentaOrigen)}
+                        {c} · {bank(t.cuentaOrigen || t.cuentaDestino)}
                         {t.categoria === "Transferencia"
                           ? " → " + bank(t.cuentaDestino)
                           : ""}
                       </span>
                     </div>
-                    <div className={direction(t) > 0 ? "green" : ""}>
+                    <div
+                      className={
+                        t.categoria === "Prestamo"
+                          ? "loan"
+                          : direction(t) > 0
+                            ? "green"
+                            : ""
+                      }
+                    >
                       {direction(t) > 0 ? "+ " : direction(t) < 0 ? "− " : ""}
                       {hide ? "••••••" : originalAmount(t)}
                       <span>
@@ -757,6 +785,16 @@ export default function Dashboard({
                 </div>
               ))}
             </article>
+          )}
+          {page === 4 && (
+            <Loans
+              loans={loans}
+              accounts={accounts}
+              primary={primary?.id}
+              balances={byAccount}
+              money={money}
+              submit={submitLoan}
+            />
           )}
           {page === 3 && (
             <article>
@@ -957,7 +995,12 @@ export default function Dashboard({
                   ["Movimientos y ajustes", summary.accountChanges],
                   ["Fondos reservados", -summary.reserved],
                   ...(summary.accountsTotal < summary.reserved
-                    ? [["Ajuste al disponible mínimo de cero", summary.reserved - summary.accountsTotal]]
+                    ? [
+                        [
+                          "Ajuste al disponible mínimo de cero",
+                          summary.reserved - summary.accountsTotal,
+                        ],
+                      ]
                     : []),
                 ],
               },
@@ -999,7 +1042,8 @@ export default function Dashboard({
               <strong>{money(balance)}</strong>
             </div>
             <p>
-              Cuentas disponibles + efectivo + ahorros + inversiones. Los fondos reservados quedan fuera del total.
+              Cuentas disponibles + efectivo + ahorros + inversiones. Los fondos
+              reservados quedan fuera del total.
             </p>
             {!!summary.historicalBase && (
               <p>

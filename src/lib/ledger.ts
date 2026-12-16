@@ -46,6 +46,7 @@ export function flow(t: Transaction) {
 }
 
 export function movementTone(t: Transaction) {
+  if (t.categoria === "Prestamo") return "loan";
   if (["Inversion", "Desinversion"].includes(t.categoria)) return "investment";
   if (["Ingreso", "Ef+", "Efectivo"].includes(t.categoria)) return "green";
   if (["Gasto", "Ef-", "Gasto efectivo"].includes(t.categoria)) return "red";
