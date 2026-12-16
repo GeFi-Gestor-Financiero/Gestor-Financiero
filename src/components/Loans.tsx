@@ -10,6 +10,7 @@ import {
 import { writeMessage } from "../lib/writeErrors";
 
 export default function Loans({
+  hidden,
   loans,
   accounts,
   primary,
@@ -17,6 +18,7 @@ export default function Loans({
   money,
   submit,
 }: {
+  hidden: boolean;
   loans: Loan[];
   accounts: Account[];
   primary?: string;
@@ -28,7 +30,7 @@ export default function Loans({
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [amount, setAmount] = useState(""),
-    [notice, notify] = useState("");
+    [notice, notify] = useState<{text:string; amount:number} | null>(null);
   const groups = new Map<string, Loan[]>();
   for (const l of loans) {
     const key = personKey(l.persona);
@@ -41,7 +43,7 @@ export default function Loans({
   function start(name = "", pay?: Loan[]) {
     setAmount("");
     setError("");
-    notify("");
+    notify(null);
     open({ name, pay });
   }
   const due = outstanding(form?.pay || []);
@@ -54,11 +56,11 @@ export default function Loans({
       .replace(/\s+/g, " ");
     const persona = groups.get(personKey(name))?.[0].persona || name;
     const cuentaId = String(data.get("account") || "");
-    const monto = Number(amount);
+    const monto = Number(amount.replace(",", "."));
     setError("");
     if (!persona || personKey(persona) === "undefined")
       return setError("Ingresá un nombre.");
-    if (!Number.isFinite(monto) || monto <= 0 || (form.pay && monto > due))
+    if (!/^\d+(?:[.,]\d{1,2})?$/.test(amount) || !Number.isFinite(monto) || monto <= 0 || (form.pay && monto > due))
       return setError("Revisá el importe.");
     if (!form.pay && monto > (balances.get(cuentaId) ?? 0))
       return setError("Saldo insuficiente en esa cuenta.");
@@ -75,13 +77,10 @@ export default function Loans({
         motivo: String(data.get("reason") || "").trim(),
         repay: form.pay,
       });
-      notify(
-        (form.pay ? "Pago registrado" : "Préstamo registrado") +
-          " · " +
-          persona +
-          " · " +
-          money(monto),
-      );
+      notify({
+        text: (form.pay ? "Pago registrado" : "Préstamo registrado") + " · " + persona,
+        amount: monto,
+      });
       open(null);
     } catch (e) {
       setError(
@@ -109,7 +108,7 @@ export default function Loans({
       {!people.length && (
         <p>Registrá tu primer préstamo para ver cuánto te debe cada persona.</p>
       )}
-      {notice && <p role="status">{notice}</p>}
+      {notice && <p role="status">{notice.text} · {money(notice.amount)}</p>}
       {people.map((group) => {
         const name = group[0].persona,
           total = outstanding(group);
@@ -254,7 +253,8 @@ export default function Loans({
               <input
                 name="amount"
                 required
-                type="number"
+                type={hidden ? "password" : "number"}
+                autoComplete="off"
                 autoFocus={!!form.name}
                 min="0.01"
                 max={form.pay ? due : undefined}

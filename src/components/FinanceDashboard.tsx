@@ -535,6 +535,14 @@ export default function Dashboard({
       <main>
         <header>
           <h1>{nav[page]}</h1>
+          {page === 4 && (
+            <button
+              aria-label={hide ? "Mostrar montos de préstamos" : "Ocultar montos de préstamos"}
+              onClick={() => save({ ...settings, hideBalances: !hide })}
+            >
+              {hide ? <EyeOff /> : <Eye />}
+            </button>
+          )}
           <button
             aria-label="Cambiar tema"
             onClick={() => save({ ...settings, darkMode: light })}
@@ -788,6 +796,7 @@ export default function Dashboard({
           )}
           {page === 4 && (
             <Loans
+              hidden={!!hide}
               loans={loans}
               accounts={accounts}
               primary={primary?.id}
