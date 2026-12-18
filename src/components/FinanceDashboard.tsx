@@ -32,6 +32,7 @@ import {
   TrendingUp,
   Settings,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
@@ -279,7 +280,9 @@ export default function Dashboard({
       return colors[i % 6] + " " + start + "deg " + angle + "deg";
     })
     .join(",");
+  const [expanded, setExpanded] = useState(false);
   const goto = (i: number) => {
+    if (i !== 0) setExpanded(false);
     P(i);
     Q("");
     A("");
@@ -426,7 +429,7 @@ export default function Dashboard({
           get("makePrimary") === "on",
         );
         request("");
-        goto(3);
+        if (page !== 0) goto(3);
         S("Cuenta creada");
       } else {
         const from = get("from"),
@@ -463,7 +466,7 @@ export default function Dashboard({
           cuentaDestino: transfer ? to : undefined,
         });
         period(Number(fecha.slice(5, 7)) - 1, Number(fecha.slice(0, 4)));
-        goto(transfer ? 3 : page === 1 ? 1 : 0);
+        if (!(page === 0 && expanded)) goto(transfer ? 3 : page === 1 ? 1 : 0);
         S(kind + " · " + money(amount) + " · Registrado en el dispositivo");
       }
       M("");
@@ -537,7 +540,11 @@ export default function Dashboard({
           <h1>{nav[page]}</h1>
           {page === 4 && (
             <button
-              aria-label={hide ? "Mostrar montos de préstamos" : "Ocultar montos de préstamos"}
+              aria-label={
+                hide
+                  ? "Mostrar montos de préstamos"
+                  : "Ocultar montos de préstamos"
+              }
               onClick={() => save({ ...settings, hideBalances: !hide })}
             >
               {hide ? <EyeOff /> : <Eye />}
@@ -663,7 +670,10 @@ export default function Dashboard({
             </article>
             <div className="metrics">
               {indicators.map(({ label, value, icon: Icon, tone, hint }) => (
-                <article key={label}>
+                <article
+                  key={label}
+                  className={Icon === Landmark ? "account-trigger" : undefined}
+                >
                   <div className="flex">
                     <b className={"icon " + tone}>
                       <Icon />
@@ -672,10 +682,206 @@ export default function Dashboard({
                   </div>
                   <h3>{money(value)}</h3>
                   <span className="metric-hint">{hint}</span>
+                  {Icon === Landmark && (
+                    <button
+                      type="button"
+                      aria-label="En cuentas"
+                      aria-expanded={expanded}
+                      aria-controls="account-breakdown"
+                      onClick={() => setExpanded(!expanded)}
+                    >
+                      <ChevronDown />
+                    </button>
+                  )}
                 </article>
               ))}
             </div>
           </section>
+        )}
+        {(page === 3 || (page === 0 && expanded)) && (
+          <article id="account-breakdown">
+            <div className="flex actions">
+              <h4>Mis cuentas</h4>
+              <button className="primary" onClick={() => open("account")}>
+                <Plus />
+                Agregar cuenta
+              </button>
+            </div>
+            {requested && (!suggested || suggested.id !== primary?.id) && (
+              <div className="primary-prompt">
+                {suggested && suggested.tipo !== "Efectivo" ? (
+                  <button
+                    disabled={busy}
+                    className="link"
+                    onClick={() => choosePrimary(suggested)}
+                  >
+                    <Star />
+                    Marcar {suggested.nombre} como principal
+                  </button>
+                ) : !suggested ? (
+                  <button className="link" onClick={() => open("account")}>
+                    <Plus />
+                    Agregar {requested} como cuenta principal
+                  </button>
+                ) : null}
+              </div>
+            )}
+            {primaryError && <p role="alert">{primaryError}</p>}
+            {Array.from(names.pending.values()).map((r) => {
+              const conflict = cloudAccounts.some((a) =>
+                a.id === r.id
+                  ? a.nombre !== r.original
+                  : a.nombre.trim().toLowerCase() === r.name.toLowerCase(),
+              );
+              return (
+                <div key={r.id} role="status">
+                  {conflict
+                    ? "Revisá el nombre en conflicto"
+                    : "Nombre pendiente de sincronización"}{" "}
+                  · {r.name}
+                  {names.error(r.id) && <p>{names.error(r.id)}</p>}
+                  {!conflict && (
+                    <button className="link" onClick={names.reload}>
+                      Reintentar
+                    </button>
+                  )}
+                  {(conflict || names.error(r.id) || !navigator.onLine) && (
+                    <button
+                      className="link"
+                      onClick={() => names.discard(r.id)}
+                    >
+                      Descartar cambio local
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+            {accounts.map((a) => (
+              <div key={a.id} className="row account-line">
+                <Wallet />
+                <button
+                  className="account-name"
+                  onClick={() => {
+                    goto(1);
+                    A(a.id);
+                  }}
+                >
+                  <strong>{a.nombre}</strong>
+                  <span>
+                    {a.tipo}
+                    {a.id === primary?.id ? " · Principal" : ""}
+                  </span>
+                </button>
+                <strong>{money(byAccount.get(a.id) ?? 0)}</strong>
+                {a.tipo !== "Efectivo" ? (
+                  <button
+                    aria-label={"Marcar " + a.nombre + " como principal"}
+                    aria-pressed={a.id === primary?.id}
+                    title={
+                      a.id === primary?.id
+                        ? "Cuenta principal"
+                        : "Marcar como principal"
+                    }
+                    className="account-star"
+                    disabled={busy || a.id === primary?.id}
+                    onClick={() => choosePrimary(a)}
+                  >
+                    <Star
+                      fill={a.id === primary?.id ? "currentColor" : "none"}
+                    />
+                  </button>
+                ) : (
+                  <span aria-hidden="true" />
+                )}
+                <button
+                  type="button"
+                  className="edit-account"
+                  aria-label={"Editar " + a.nombre}
+                  title="Editar nombre y saldo"
+                  onClick={() => startEdit(a)}
+                >
+                  <Pencil />
+                </button>
+                {page === 0 && (
+                  <div className="account-shortcuts">
+                    <button
+                      className="link"
+                      aria-label={"Movimiento en " + a.nombre}
+                      onClick={() => {
+                        open("entry");
+                        setSource(a.id);
+                      }}
+                    >
+                      <Plus />
+                      Movimiento
+                    </button>
+                    {accounts.length > 1 && (
+                      <button
+                        className="link"
+                        aria-label={"Transferir desde " + a.nombre}
+                        onClick={() => {
+                          open("entry");
+                          setSource(a.id);
+                          K("Transferencia");
+                        }}
+                      >
+                        <ArrowLeftRight />
+                        Transferir
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+            {unallocatedBank !== 0 && (
+              <div className="row">
+                Saldo anterior sin asignar<div>{money(unallocatedBank)}</div>
+              </div>
+            )}
+            {unallocatedCash !== 0 && (
+              <div className="row">
+                Efectivo anterior sin asignar
+                <div>{money(unallocatedCash)}</div>
+              </div>
+            )}
+            {summary.reserved > 0 && (
+              <p>
+                Fondos reservados · {money(summary.reserved)} (fuera del
+                disponible)
+              </p>
+            )}
+            {!accounts.length && (
+              <p>
+                Agregá tu banco, billetera o efectivo para separar tus saldos.
+              </p>
+            )}
+            {page === 3 && accounts.length > 1 && (
+              <button
+                className="link"
+                onClick={() => {
+                  open("entry");
+                  K("Transferencia");
+                }}
+              >
+                <ArrowLeftRight />
+                Transferir entre cuentas
+              </button>
+            )}
+            <div className="row">
+              Disponible en cuentas
+              <div>{money(summary.accounts)}</div>
+            </div>
+            <div className="row">
+              Efectivo<div>{money(summary.cash)}</div>
+            </div>
+            <div className="row">
+              Total disponible<div>{money(available)}</div>
+            </div>
+            <p>
+              Usá la estrella para elegir la cuenta principal. Se seleccionará
+              al registrar movimientos. Cambiarla no mueve dinero.
+            </p>
+          </article>
         )}
         <section className={!page ? "lower" : ""}>
           {page < 2 && (
@@ -804,162 +1010,6 @@ export default function Dashboard({
               money={money}
               submit={submitLoan}
             />
-          )}
-          {page === 3 && (
-            <article>
-              <div className="flex actions">
-                <h4>Mis cuentas</h4>
-                <button className="primary" onClick={() => open("account")}>
-                  <Plus />
-                  Agregar cuenta
-                </button>
-              </div>
-              {requested && (!suggested || suggested.id !== primary?.id) && (
-                <div className="primary-prompt">
-                  {suggested && suggested.tipo !== "Efectivo" ? (
-                    <button
-                      disabled={busy}
-                      className="link"
-                      onClick={() => choosePrimary(suggested)}
-                    >
-                      <Star />
-                      Marcar {suggested.nombre} como principal
-                    </button>
-                  ) : !suggested ? (
-                    <button className="link" onClick={() => open("account")}>
-                      <Plus />
-                      Agregar {requested} como cuenta principal
-                    </button>
-                  ) : null}
-                </div>
-              )}
-              {primaryError && <p role="alert">{primaryError}</p>}
-              {Array.from(names.pending.values()).map((r) => {
-                const conflict = cloudAccounts.some((a) =>
-                  a.id === r.id
-                    ? a.nombre !== r.original
-                    : a.nombre.trim().toLowerCase() === r.name.toLowerCase(),
-                );
-                return (
-                  <div key={r.id} role="status">
-                    {conflict
-                      ? "Revisá el nombre en conflicto"
-                      : "Nombre pendiente de sincronización"}{" "}
-                    · {r.name}
-                    {names.error(r.id) && <p>{names.error(r.id)}</p>}
-                    {!conflict && (
-                      <button className="link" onClick={names.reload}>
-                        Reintentar
-                      </button>
-                    )}
-                    {(conflict || names.error(r.id) || !navigator.onLine) && (
-                      <button
-                        className="link"
-                        onClick={() => names.discard(r.id)}
-                      >
-                        Descartar cambio local
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-              {accounts.map((a) => (
-                <div key={a.id} className="row account-line">
-                  <Wallet />
-                  <button
-                    className="account-name"
-                    onClick={() => {
-                      goto(1);
-                      A(a.id);
-                    }}
-                  >
-                    <strong>{a.nombre}</strong>
-                    <span>
-                      {a.tipo}
-                      {a.id === primary?.id ? " · Principal" : ""}
-                    </span>
-                  </button>
-                  <strong>{money(byAccount.get(a.id) ?? 0)}</strong>
-                  {a.tipo !== "Efectivo" ? (
-                    <button
-                      aria-label={"Marcar " + a.nombre + " como principal"}
-                      aria-pressed={a.id === primary?.id}
-                      title={
-                        a.id === primary?.id
-                          ? "Cuenta principal"
-                          : "Marcar como principal"
-                      }
-                      className="account-star"
-                      disabled={busy || a.id === primary?.id}
-                      onClick={() => choosePrimary(a)}
-                    >
-                      <Star
-                        fill={a.id === primary?.id ? "currentColor" : "none"}
-                      />
-                    </button>
-                  ) : (
-                    <span aria-hidden="true" />
-                  )}
-                  <button
-                    type="button"
-                    className="edit-account"
-                    aria-label={"Editar " + a.nombre}
-                    title="Editar nombre y saldo"
-                    onClick={() => startEdit(a)}
-                  >
-                    <Pencil />
-                  </button>
-                </div>
-              ))}
-              {unallocatedBank !== 0 && (
-                <div className="row">
-                  Saldo anterior sin asignar<div>{money(unallocatedBank)}</div>
-                </div>
-              )}
-              {unallocatedCash !== 0 && (
-                <div className="row">
-                  Efectivo anterior sin asignar
-                  <div>{money(unallocatedCash)}</div>
-                </div>
-              )}
-              {summary.reserved > 0 && (
-                <p>
-                  Fondos reservados · {money(summary.reserved)} (fuera del
-                  disponible)
-                </p>
-              )}
-              {!accounts.length && (
-                <p>
-                  Agregá tu banco, billetera o efectivo para separar tus saldos.
-                </p>
-              )}
-              {accounts.length > 1 && (
-                <button
-                  className="link"
-                  onClick={() => {
-                    open("entry");
-                    K("Transferencia");
-                  }}
-                >
-                  <ArrowLeftRight />
-                  Transferir entre cuentas
-                </button>
-              )}
-              <div className="row">
-                Disponible en cuentas
-                <div>{money(summary.accounts)}</div>
-              </div>
-              <div className="row">
-                Efectivo<div>{money(summary.cash)}</div>
-              </div>
-              <div className="row">
-                Total disponible<div>{money(available)}</div>
-              </div>
-              <p>
-                Usá la estrella para elegir la cuenta principal. Se seleccionará
-                al registrar movimientos. Cambiarla no mueve dinero.
-              </p>
-            </article>
           )}
         </section>
         <footer>
