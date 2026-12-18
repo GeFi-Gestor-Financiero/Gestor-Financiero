@@ -280,9 +280,7 @@ export default function Dashboard({
       return colors[i % 6] + " " + start + "deg " + angle + "deg";
     })
     .join(",");
-  const [expanded, setExpanded] = useState(false);
   const goto = (i: number) => {
-    if (i !== 0) setExpanded(false);
     P(i);
     Q("");
     A("");
@@ -466,7 +464,7 @@ export default function Dashboard({
           cuentaDestino: transfer ? to : undefined,
         });
         period(Number(fecha.slice(5, 7)) - 1, Number(fecha.slice(0, 4)));
-        if (!(page === 0 && expanded)) goto(transfer ? 3 : page === 1 ? 1 : 0);
+        if (page !== 0) goto(transfer ? 3 : page === 1 ? 1 : 0);
         S(kind + " · " + money(amount) + " · Registrado en el dispositivo");
       }
       M("");
@@ -686,9 +684,12 @@ export default function Dashboard({
                     <button
                       type="button"
                       aria-label="En cuentas"
-                      aria-expanded={expanded}
                       aria-controls="account-breakdown"
-                      onClick={() => setExpanded(!expanded)}
+                      onClick={() =>
+                        document
+                          .getElementById("account-breakdown")
+                          ?.scrollIntoView({ block: "start" })
+                      }
                     >
                       <ChevronDown />
                     </button>
@@ -698,8 +699,11 @@ export default function Dashboard({
             </div>
           </section>
         )}
-        {(page === 3 || (page === 0 && expanded)) && (
-          <article id="account-breakdown">
+        {(page === 3 || page === 0) && (
+          <article
+            id="account-breakdown"
+            className={page === 0 ? "home-accounts" : undefined}
+          >
             <div className="flex actions">
               <h4>Mis cuentas</h4>
               <button className="primary" onClick={() => open("account")}>
@@ -867,20 +871,25 @@ export default function Dashboard({
                 Transferir entre cuentas
               </button>
             )}
-            <div className="row">
-              Disponible en cuentas
-              <div>{money(summary.accounts)}</div>
-            </div>
-            <div className="row">
-              Efectivo<div>{money(summary.cash)}</div>
-            </div>
-            <div className="row">
-              Total disponible<div>{money(available)}</div>
-            </div>
-            <p>
-              Usá la estrella para elegir la cuenta principal. Se seleccionará
-              al registrar movimientos. Cambiarla no mueve dinero.
-            </p>
+            {page === 3 && (
+              <>
+                <div className="row">
+                  Disponible en cuentas
+                  <div>{money(summary.accounts)}</div>
+                </div>
+                <div className="row">
+                  Efectivo<div>{money(summary.cash)}</div>
+                </div>
+                <div className="row">
+                  Total disponible<div>{money(available)}</div>
+                </div>
+                <p>
+                  Usá la estrella para elegir la cuenta principal. Se
+                  seleccionará al registrar movimientos. Cambiarla no mueve
+                  dinero.
+                </p>
+              </>
+            )}
           </article>
         )}
         <section className={!page ? "lower" : ""}>
