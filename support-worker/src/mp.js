@@ -44,12 +44,14 @@ export async function finishProbe(params, env, send = fetch) {
     code = params.get("code");
   if (!state || !/^[\w-]{43}$/.test(state) || !code)
     return result(400, "Autorización incompleta.");
+  let stage = "verificar la sesión de prueba";
   try {
     const key = "mp-probe:" + state;
     const code_verifier = await env.GEFI_SYNC.get(key);
     if (!code_verifier)
       return result(400, "Prueba vencida. Volvé a iniciar desde GeFi.");
     await env.GEFI_SYNC.delete(key);
+    stage = "intercambiar el código de autorización";
     const response = await send(api + "/oauth/token", {
       method: "POST",
       redirect: "error",
@@ -66,11 +68,12 @@ export async function finishProbe(params, env, send = fetch) {
     if (!response.ok)
       return result(403, "Mercado Pago rechazó la autorización.");
     const token = await response.json();
-    if (!token.access_token || token.scope?.trim() !== "read")
+    if (!token?.access_token || typeof token.scope !== "string" || token.scope.trim() !== "read")
       return result(
         403,
         "Sin permiso exclusivo de lectura. No se consultaron reportes.",
       );
+    stage = "consultar la lista de reportes";
     const reports = await send(
       api + "/v1/account/settlement_report/search?limit=1",
       {
@@ -80,6 +83,7 @@ export async function finishProbe(params, env, send = fetch) {
     );
     if (!reports.ok)
       return result(403, "No se pudo consultar la lista de reportes.");
+    stage = "interpretar la respuesta de reportes";
     const { results } = await reports.json();
     if (!Array.isArray(results)) throw Error();
     return result(
@@ -91,6 +95,6 @@ export async function finishProbe(params, env, send = fetch) {
         " No se descargaron movimientos ni se guardó el acceso.",
     );
   } catch {
-    return result(502, "No se pudo completar la prueba.");
+    return result(502, "No se pudo completar la prueba al " + stage + ".");
   }
 }
