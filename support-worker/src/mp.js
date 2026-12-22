@@ -69,11 +69,18 @@ export async function finishProbe(params, env, send = fetch) {
       return result(502, "El servicio de tokens de Mercado Pago respondió HTTP " + response.status + ".");
     stage = "leer la respuesta del servicio de tokens";
     const token = await response.json();
-    if (!token?.access_token || typeof token.scope !== "string" || token.scope.trim() !== "read")
-      return result(
-        403,
-        "Sin permiso exclusivo de lectura. No se consultaron reportes.",
-      );
+    if (!token?.access_token)
+      return result(403, "Mercado Pago no devolvió un token de acceso.");
+    const scopes = typeof token.scope === "string"
+      ? token.scope.trim().split(/\s+/).filter(Boolean)
+      : Array.isArray(token.scope) ? token.scope : [];
+    if (!scopes.length)
+      return result(403, "Mercado Pago devolvió un token sin informar sus permisos.");
+    if (scopes.some(scope => scope !== "read"))
+      return result(403, "Permisos confirmados por Mercado Pago: " +
+        ["read", "write", "offline_access"].filter(scope => scopes.includes(scope)).join(", ") +
+        (scopes.some(scope => !["read", "write", "offline_access"].includes(scope)) ? " (incluye permisos no reconocidos)" : "") +
+        ". Consulta de reportes detenida.");
     stage = "consultar la lista de reportes";
     const reports = await send(
       api + "/v1/account/settlement_report/search?limit=1",
