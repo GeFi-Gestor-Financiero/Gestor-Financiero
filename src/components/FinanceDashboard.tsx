@@ -65,6 +65,7 @@ const cash = (n: number) =>
     maximumFractionDigits: 2,
   }).format(n);
 type Props = {
+  probeMP?: () => Promise<void>;
   loans: Loan[];
   submitLoan: (action: LoanAction) => Promise<void>;
   ownerId: string;
@@ -111,6 +112,7 @@ type Props = {
 };
 export default function Dashboard({
   ownerId,
+  probeMP,
   loans,
   submitLoan,
   investments,
@@ -711,6 +713,33 @@ export default function Dashboard({
                 Agregar cuenta
               </button>
             </div>
+            {page === 3 && probeMP && (
+              <section>
+                <p>
+                  Prueba de Mercado Pago. Solo consulta si hay reportes. Si te
+                  pide permisos de escritura, cancelá.
+                </p>
+                <button
+                  className="link"
+                  disabled={busy}
+                  onClick={async () => {
+                    B(true);
+                    setPrimaryError("");
+                    try {
+                      await probeMP();
+                    } catch {
+                      setPrimaryError(
+                        "Prueba no disponible. Revisá la configuración y el usuario habilitado.",
+                      );
+                    } finally {
+                      B(false);
+                    }
+                  }}
+                >
+                  Probar acceso de lectura
+                </button>
+              </section>
+            )}
             {requested && (!suggested || suggested.id !== primary?.id) && (
               <div className="primary-prompt">
                 {suggested && suggested.tipo !== "Efectivo" ? (

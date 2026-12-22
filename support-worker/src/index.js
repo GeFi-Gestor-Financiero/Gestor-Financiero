@@ -1,3 +1,4 @@
+import {startProbe,finishProbe} from "./mp.js";
 const allowedOrigins = new Set([
   'https://gefi-gestor-financiero.github.io',
   'http://localhost:3000',
@@ -72,6 +73,16 @@ export default {
     const origin = request.headers.get('Origin') || '';
     if (request.method === 'OPTIONS') return response(origin, allowedOrigins.has(origin) ? 204 : 403);
     const url=new URL(request.url);
+    if(url.pathname.startsWith('/mp/')){
+      if(!env.MP_CLIENT_ID||!env.MP_CLIENT_SECRET||!env.MP_TEST_UID)return response(origin,404);
+      if(url.pathname==='/mp/callback'&&request.method==='GET')return finishProbe(url.searchParams,env);
+      if(url.pathname!=='/mp/start'||request.method!=='POST'||!allowedOrigins.has(origin))return response(origin,403);
+      const identity=await verifyFirebaseToken(request);
+      if(identity?.sub!==env.MP_TEST_UID)return response(origin,403);
+      const reply=response(origin,200,{url:await startProbe(env)});
+      reply.headers.set('Cache-Control','no-store');
+      return reply;
+    }
     if(url.pathname==='/iol/snapshot'&&request.method==='GET'&&allowedOrigins.has(origin)){
       const identity=await verifyFirebaseToken(request);
       if(!identity?.sub||!identity?.email)return response(origin,401,{ok:false,error:'unauthorized'});
