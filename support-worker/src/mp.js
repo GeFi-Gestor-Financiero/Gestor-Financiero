@@ -76,11 +76,14 @@ export async function finishProbe(params, env, send = fetch) {
       : Array.isArray(token.scope) ? token.scope : [];
     if (!scopes.length)
       return result(403, "Mercado Pago devolvió un token sin informar sus permisos.");
-    if (scopes.some(scope => scope !== "read"))
-      return result(403, "Permisos confirmados por Mercado Pago: " +
-        ["read", "write", "offline_access"].filter(scope => scopes.includes(scope)).join(", ") +
-        (scopes.some(scope => !["read", "write", "offline_access"].includes(scope)) ? " (incluye permisos no reconocidos)" : "") +
+    if (scopes.some(scope => scope !== "read")) {
+      const names = scopes.slice(0, 12).map(scope =>
+        typeof scope === "string" && /^[a-z][a-z0-9_:.\/-]{0,79}$/i.test(scope)
+          ? scope : "[formato no reconocido]",
+      );
+      return result(403, "Permisos informados: " + names.join(", ") +
         ". Consulta de reportes detenida.");
+    }
     stage = "consultar la lista de reportes";
     const reports = await send(
       api + "/v1/account/settlement_report/search?limit=1",
