@@ -51,10 +51,10 @@ export async function finishProbe(params, env, send = fetch) {
     if (!code_verifier)
       return result(400, "Prueba vencida. Volvé a iniciar desde GeFi.");
     await env.GEFI_SYNC.delete(key);
-    stage = "intercambiar el código de autorización";
+    stage = "conectarse al servicio de tokens de Mercado Pago desde Cloudflare";
     const response = await send(api + "/oauth/token", {
       method: "POST",
-      redirect: "error",
+      redirect: "manual",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         grant_type: "authorization_code",
@@ -66,7 +66,8 @@ export async function finishProbe(params, env, send = fetch) {
       }),
     });
     if (!response.ok)
-      return result(403, "Mercado Pago rechazó la autorización.");
+      return result(502, "El servicio de tokens de Mercado Pago respondió HTTP " + response.status + ".");
+    stage = "leer la respuesta del servicio de tokens";
     const token = await response.json();
     if (!token?.access_token || typeof token.scope !== "string" || token.scope.trim() !== "read")
       return result(
