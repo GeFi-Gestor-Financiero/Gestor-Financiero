@@ -1,3 +1,4 @@
+import ProfileActions, { type ProfileAction } from "./ProfileActions";
 import { repaymentPerson } from "../lib/loans";
 import Loans from "./Loans";
 import type { LoanAction } from "../lib/loans";
@@ -76,6 +77,7 @@ type Props = {
   rows: Transaction[];
   name: string;
   photoURL?: string | null;
+  onProfileAction: (action: ProfileAction) => Promise<void>;
   summary: {
     income: number;
     expense: number;
@@ -123,6 +125,7 @@ export default function Dashboard({
   rows,
   name,
   photoURL,
+  onProfileAction,
   summary,
   month,
   year,
@@ -354,6 +357,22 @@ export default function Dashboard({
   const [movement, setMovement] = useState<Transaction | null>(null);
   const [movementError, setMovementError] = useState("");
   const [failedPhoto, setFailedPhoto] = useState<string | null>(null);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const avatar = (
+    <b className="avatar">
+      {photoURL && failedPhoto !== photoURL ? (
+        <img
+          src={photoURL}
+          alt=""
+          referrerPolicy="no-referrer"
+          onError={() => setFailedPhoto(photoURL)}
+        />
+      ) : (
+        name[0]?.toUpperCase()
+      )}
+    </b>
+  );
+
   const editable = (t: Transaction) =>
     (t.categoria !== "Prestamo" || !!repaymentPerson(t)) &&
     t.balanceTarget === undefined &&
@@ -606,30 +625,34 @@ export default function Dashboard({
           <Settings />
           Ajustes
         </button>
-        <div className="foot">
+        <button
+          type="button"
+          className="foot profile-trigger"
+          aria-label="Abrir perfil"
+          aria-haspopup="dialog"
+          onClick={() => setProfileOpen(true)}
+        >
           <div className="flex">
-            <b className="avatar">
-              {photoURL && failedPhoto !== photoURL ? (
-                <img
-                  src={photoURL}
-                  alt=""
-                  referrerPolicy="no-referrer"
-                  onError={() => setFailedPhoto(photoURL)}
-                />
-              ) : (
-                name[0]?.toUpperCase()
-              )}
-            </b>
+            {avatar}
             <div>
               {name}
               <br />
               <span>GeFi</span>
             </div>
           </div>
-        </div>
+        </button>
       </aside>
       <main>
         <header>
+          <button
+            type="button"
+            className="profile-trigger-mobile"
+            aria-label="Abrir perfil"
+            aria-haspopup="dialog"
+            onClick={() => setProfileOpen(true)}
+          >
+            {avatar}
+          </button>
           <h1>{nav[page]}</h1>
           {page === 4 && (
             <button
@@ -1136,6 +1159,13 @@ export default function Dashboard({
           </button>
         </footer>
       </main>
+      {profileOpen && (
+        <ProfileActions
+          name={name}
+          close={() => setProfileOpen(false)}
+          execute={onProfileAction}
+        />
+      )}
       {movement && (
         <div className="overlay">
           <form

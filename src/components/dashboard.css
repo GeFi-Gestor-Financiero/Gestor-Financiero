@@ -946,3 +946,27 @@
   border-radius: inherit;
   object-fit: cover;
 }
+.gfpanel aside .profile-trigger { display: block; text-align: start; padding: 0 10px 10px; }
+.gfpanel .profile-trigger .flex { justify-content: flex-start; gap: 10px; }
+.gfpanel .profile-trigger-mobile { display: none; }
+.gfpanel .profile-dialog {
+  background: var(--card);
+  color: var(--fg);
+  border: 1px solid var(--edge);
+  border-radius: 20px;
+  padding: 22px;
+  width: min(430px, calc(100% - 28px));
+  margin: auto;
+}
+.gfpanel .profile-dialog::backdrop { background: #020817ab; }
+.gfpanel .profile-dialog header { margin: 0; justify-content: space-between; }
+.gfpanel .profile-options { display: grid; gap: 8px; }
+.gfpanel .profile-options button { justify-content: flex-start; background: var(--bg); padding: 12px; }
+.gfpanel .profile-confirm { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.gfpanel .profile-confirm button { padding: 11px; }
+.gfpanel .profile-danger { background: #b52540; color: white; }
+.gfpanel .profile-dialog [role="alert"] { color: var(--fg); }
+@media (max-width: 950px) {
+  .gfpanel aside .profile-trigger { display: none; }
+  .gfpanel .profile-trigger-mobile { display: inline-flex; padding: 0; border-radius: 50%; }
+}
