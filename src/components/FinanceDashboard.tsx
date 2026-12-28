@@ -101,6 +101,9 @@ type Props = {
   onSettings: () => void;
   classic: () => void;
   status: string;
+  adjustmentPending?: boolean;
+  adjustmentError?: string;
+  discardAdjustment?: () => void;
   onRetrySync?: () => Promise<number>;
   profileEmail?: string;
   editAccount: (
@@ -136,6 +139,9 @@ export default function Dashboard({
   onSettings,
   classic,
   status,
+  adjustmentPending,
+  adjustmentError,
+  discardAdjustment,
   onRetrySync,
   profileEmail,
   create,
@@ -546,7 +552,7 @@ export default function Dashboard({
         clearDraft(old.id);
         S(
           changeAmount
-            ? "Cuenta actualizada"
+            ? "Ajuste guardado en este dispositivo"
             : "Nombre guardado en este dispositivo",
         );
       } else if (modal === "account") {
@@ -760,6 +766,22 @@ export default function Dashboard({
             >
               {syncBusy ? "Conectando con GeFi…" : syncResult?.text}
             </div>
+          </div>
+        )}
+        {adjustmentPending && (
+          <div className="sync-status">
+            <p role="status">
+              {adjustmentError || "Ajuste de saldo pendiente de sincronización"}
+            </p>
+            {(adjustmentError || !navigator.onLine) && (
+              <button
+                type="button"
+                className="link"
+                onClick={discardAdjustment}
+              >
+                Descartar ajuste pendiente
+              </button>
+            )}
           </div>
         )}
         {!page && (

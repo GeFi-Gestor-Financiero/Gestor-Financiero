@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gefi-app-shell-v63';
+const CACHE_NAME = 'gefi-app-shell-v64';
 const BASE_PATH = '/Gestor-Financiero/';
 const APP_SHELL = [
   BASE_PATH,

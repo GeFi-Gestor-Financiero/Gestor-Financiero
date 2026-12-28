@@ -1,3 +1,4 @@
+import { adjustmentPatch, matchesAdjustmentBase, previewAdjustment, type PendingAccountAdjustment } from "./lib/accountAdjustment";
 import {editRepayment} from "./lib/editRepayment";
 import {repaymentPerson} from "./lib/loans";
 import {saveLoan} from './lib/saveLoan';
@@ -168,7 +169,20 @@ function ReserveFundsModal({available,reserved,accounts,currency,onClose,onSave}
 
 export default function App() {
  const [isPageReload]=useState(()=>{const navigation=performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming|undefined;return navigation?.type==='reload'});
- const [user,setUser]=useState<User|null>(null), [loading,setLoading]=useState(true), [txs,setTxs]=useState<Transaction[]>([]), [accounts,setAccounts]=useState<Account[]>([]), [fixed,setFixed]=useState<FixedExpense[]>([]), [loans,setLoans]=useState<Loan[]>([]), [monthlyClosures,setMonthlyClosures]=useState<MonthlyClosure[]>([]), [iolSnapshot,setIolSnapshot]=useState<IolInvestmentSnapshot|null>(null), [settings,setSettings]=useState<UserSettings>(defaults), [showSettings,setShowSettings]=useState(false);
+ const [user,setUser]=useState<User|null>(null), [loading,setLoading]=useState(true), [txs,setTxs]=useState<Transaction[]>([]), [cloudAccounts,setAccounts]=useState<Account[]>([]), [fixed,setFixed]=useState<FixedExpense[]>([]), [loans,setLoans]=useState<Loan[]>([]), [monthlyClosures,setMonthlyClosures]=useState<MonthlyClosure[]>([]), [iolSnapshot,setIolSnapshot]=useState<IolInvestmentSnapshot|null>(null), [settings,setSettings]=useState<UserSettings>(defaults), [showSettings,setShowSettings]=useState(false);
+ const adjustmentKey=user?userCacheKey(user.uid,'pendingAccountAdjustment'):'';
+ const [adjustmentVersion,refreshAdjustment]=useState(0);
+ const pendingAdjustment=useMemo(()=>adjustmentKey
+  ? readCache<PendingAccountAdjustment|null>(adjustmentKey,null) : null,[adjustmentKey,adjustmentVersion]);
+ const accounts=useMemo(()=>previewAdjustment(cloudAccounts,pendingAdjustment),[cloudAccounts,pendingAdjustment]);
+ const [adjustmentError,setAdjustmentError]=useState('');
+ const runningAdjustments=useRef(new Set<string>());
+ useEffect(()=>{
+  const update=(event:StorageEvent)=>{if(event.key===`gefi:${adjustmentKey}`)refreshAdjustment(n=>n+1)};
+  window.addEventListener('storage',update);
+  return ()=>window.removeEventListener('storage',update);
+ },[adjustmentKey]);
+
  const [latestSavingsRates,setLatestSavingsRates]=useState<Record<string,number>>({});
  const [knownSession,setKnownSession]=useState(hasSessionHint);
  const [allowMobileLogin,setAllowMobileLogin]=useState(false);
@@ -224,7 +238,7 @@ export default function App() {
  useEffect(()=>{const update=()=>setIsOnline(navigator.onLine);window.addEventListener('online',update);window.addEventListener('offline',update);return()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update)}},[]);
  useEffect(()=>{if(user)writeCache(userCacheKey(user.uid,'settings'),settings)},[user,settings]);
  useEffect(()=>{if(user)writeCache(userCacheKey(user.uid,'transactions'),txs)},[user,txs]);
- useEffect(()=>{if(user)writeCache(userCacheKey(user.uid,'accounts'),accounts)},[user,accounts]);
+ useEffect(()=>{if(user)writeCache(userCacheKey(user.uid,'accounts'),cloudAccounts)},[user,cloudAccounts]);
  useEffect(()=>{if(user)writeCache(userCacheKey(user.uid,'fixedExpenses'),fixed)},[user,fixed]);
  useEffect(()=>{if(user)writeCache(userCacheKey(user.uid,'loans'),loans)},[user,loans]);
  useEffect(()=>{if(user)writeCache(userCacheKey(user.uid,'iolSnapshot'),iolSnapshot)},[user,iolSnapshot]);
@@ -302,6 +316,39 @@ export default function App() {
   return ()=>{document.removeEventListener('visibilitychange',resume);window.removeEventListener('online',resume);window.removeEventListener('gefi:notification-available',resume);clearInterval(timer)};
  },[user]);
  const removingData = useRef(false);
+ useEffect(()=>{
+  if(!user||!pendingAdjustment||!isOnline||removingData.current||runningAdjustments.current.has(pendingAdjustment.id))return;
+  const adjustment=pendingAdjustment;
+  runningAdjustments.current.add(adjustment.id);
+  setAdjustmentError('');
+  const refs=adjustment.targets.map(base=>doc(db,'users',user.uid,'accounts',base.id));
+  void runTransaction(db,async transaction=>{
+   const entries=await Promise.all(refs.map(target=>transaction.get(target)));
+   const current=entries.map(entry=>entry.exists()?{...entry.data(),id:entry.id} as Account:null);
+   if(current.every(account=>account?.lastAdjustmentId===adjustment.id))return;
+   if(!current.every((account,index)=>account&&matchesAdjustmentBase(account,adjustment.targets[index])))
+    throw Error('La cuenta cambió en otro dispositivo. Descartá el ajuste pendiente y volvé a revisar el saldo.');
+   refs.forEach((target,index)=>transaction.update(target,adjustmentPatch(adjustment,index)));
+  }).then(()=>{
+   if(auth.currentUser?.uid!==user.uid)return;
+   setAccounts(current=>current.map(account=>{
+    const index=adjustment.targets.findIndex(base=>base.id===account.id);
+    return index>=0&&matchesAdjustmentBase(account,adjustment.targets[index])
+     ? {...account,...adjustmentPatch(adjustment,index)}:account;
+   }));
+   if(readCache<PendingAccountAdjustment|null>(adjustmentKey,null)?.id===adjustment.id)
+    localStorage.removeItem(`gefi:${adjustmentKey}`);
+   refreshAdjustment(n=>n+1);
+  }).catch(error=>{
+   if(auth.currentUser?.uid===user.uid)setAdjustmentError(writeMessage(error,'El ajuste sigue pendiente. Reintentá cuando tengas conexión.'));
+  }).finally(()=>runningAdjustments.current.delete(adjustment.id));
+ },[user,pendingAdjustment,adjustmentKey,isOnline,retry]);
+ const discardAdjustment=()=>{
+  if(!pendingAdjustment||runningAdjustments.current.has(pendingAdjustment.id))return;
+  localStorage.removeItem(`gefi:${adjustmentKey}`);
+  refreshAdjustment(n=>n+1);
+  setAdjustmentError('');
+ };
  const syncNow=async()=>{
   if(!user||!navigator.onLine)throw Error('Conectate a internet para sincronizar.');
   if(removingData.current)throw Error('Esperá a que termine el borrado.');
@@ -380,6 +427,7 @@ export default function App() {
     for(const key of Object.keys(localStorage))
      if(key.startsWith('gefi:rename:'+uid+':')||key.endsWith(':'+uid))localStorage.removeItem(key);
     if(readPendingMigration()?.sourceUid===uid)localStorage.removeItem(PENDING_MIGRATION_KEY);
+    refreshAdjustment(n=>n+1);
    }catch{}
   }finally{
    removingData.current=false;
@@ -493,26 +541,27 @@ export default function App() {
  };
  const editAccount=async(previous:Account,name:string,delta:number,offset?:Account)=>{
   if(!delta&&previous.nombre===name)return;
-  if(!user||!navigator.onLine)throw Error('Conectate para guardar los cambios.');
+  if(!user)throw Error('Iniciá sesión para guardar el cambio.');
   const targets=offset?[previous,offset]:[previous];
-  if(targets.some(a=>a.id.startsWith('local-')))throw Error('Esperá a que se sincronice la cuenta.');
-  const refs=targets.map(a=>doc(db,'users',user.uid,'accounts',a.id));
-  await runTransaction(db,async tx=>{
-   const snapshots=await Promise.all(refs.map(ref=>tx.get(ref)));
-   if(!delta){
-    const data=snapshots[0].data();
-    if(data?.nombre===name)return;
-    if(!data||data.nombre!==previous.nombre)throw Error('La cuenta cambió en otro dispositivo.');
-    tx.update(refs[0],{nombre:name});
-    return;
-   }
-   snapshots.forEach((snapshot,i)=>{
-    const data=snapshot.data(),old=targets[i];
-    if(!data||data.nombre!==old.nombre||data.saldoInicial!==old.saldoInicial||Number(data.balanceAdjustment||0)!==Number(old.balanceAdjustment||0))throw Error('La cuenta cambió. Cerrá y volvé a abrir la edición.');
-    const adjustment=Number(data.balanceAdjustment||0)+(i===0?delta:-delta);
-    tx.update(refs[i],{...(i===0?{nombre:name}:{}),...(delta?{balanceAdjustment:Math.round(adjustment*100)/100}:{})});
-   });
-  },{maxAttempts:1});
+  if(targets.some(account=>account.id.startsWith('local-')))throw Error('Esperá a que se sincronice la cuenta.');
+  if(delta){
+   if(readCache<PendingAccountAdjustment|null>(adjustmentKey,null))throw Error('Ya hay un ajuste pendiente. Sincronizalo o descartalo para guardar otro.');
+   const bases=targets.map(account=>cloudAccounts.find(base=>base.id===account.id));
+   if(!bases.every((base,index)=>base&&matchesAdjustmentBase(base,targets[index])))throw Error('La cuenta cambió. Volvé a abrir la edición.');
+   const pending:PendingAccountAdjustment={id:crypto.randomUUID(),name,delta,targets:bases as Account[]};
+   try{localStorage.setItem(`gefi:${adjustmentKey}`,JSON.stringify(pending));}
+   catch{throw Error('No se pudo guardar el ajuste en este dispositivo.');}
+   refreshAdjustment(n=>n+1);
+   return;
+  }
+  if(!navigator.onLine)throw Error('Conectate para sincronizar el nombre.');
+  const ref=doc(db,'users',user.uid,'accounts',previous.id);
+  await runTransaction(db,async transaction=>{
+   const data=(await transaction.get(ref)).data();
+   if(data?.nombre===name)return;
+   if(!data||data.nombre!==previous.nombre)throw Error('La cuenta cambió en otro dispositivo.');
+   transaction.update(ref,{nombre:name});
+  });
  };
  const deleteAccount=async(id:string)=>{if(txs.some(t=>t.cuentaOrigen===id||t.cuentaDestino===id)){alert('Esta cuenta tiene movimientos asociados.');return}setAccounts(p=>p.filter(x=>x.id!==id));if(!id.startsWith('local-'))await deleteDoc(doc(db,'users',user.uid,'accounts',id)).catch(()=>undefined)};
  const addFixed=async(data?:{nombre:string;monto:number})=>{if(!data||typeof data.nombre!=='string'||!data.nombre.trim()||!Number.isFinite(data.monto)||data.monto<=0){setFixedFormError('');setFixedFormOpen(true);return}const expense:FixedExpense={id:`local-${crypto.randomUUID()}`,nombre:data.nombre.trim(),monto:data.monto,moneda:settings.monedaBase,categoria:'General',cuentaId:accounts[0]?.id||'',frecuencia:'Mensual',proximoVencimiento:today(),estado:'Pendiente'};setFixed(p=>[...p,expense]);setFixedDraft({nombre:'',monto:''});setFixedFormOpen(false);try{await addDoc(collection(db,'users',user.uid,'fixedExpenses'),{...expense,id:undefined})}catch{}};
@@ -553,7 +602,7 @@ export default function App() {
  const receipt=lastEntry && currentTxs.find(t=>t.id===lastEntry || t.id===`local-${lastEntry}`);
 
  const settingsPanel=showSettings&&<ModernSettingsPanel settings={settings} accounts={accounts} fixed={fixed} loans={loans} trashedTxs={trashedTxs} investmentBalances={investmentBreakdown.map(({name,value,source})=>({name,value,source}))} correctionValues={{accounts:summary.accounts,cash:summary.cash,patrimony:summary.patrimonio,investment:summary.investment}} onCorrectBalance={correctBalance} onRestoreTx={restoreTx} onPermanentlyDeleteTx={permanentlyDeleteTx} onClose={()=>setShowSettings(false)} onSave={saveSettings} onExport={exportAll} onImport={importBackup} onAddAccount={addAccount} onDeleteAccount={deleteAccount} onAddLoan={addLoan}/>;
- if(!classic)return <><Dashboard onRetrySync={!user.isAnonymous?syncNow:undefined} profileEmail={user.email||undefined} onProfileAction={profileAction} photoURL={user.photoURL || user.providerData.find(provider=>provider.providerId==='google.com')?.photoURL} loans={groupedLoans.flat()} submitLoan={action=>saveLoan(db,user.uid,accounts,action)} ownerId={user.uid} onSettings={()=>setShowSettings(true)} setPrimaryAccount={setPrimaryAccount} editAccount={editAccount} investments={investmentBreakdown} name={displayName} accounts={accounts} rows={currentTxs} settings={settings} save={saveSettings} summary={summary} month={month} year={year} period={(m,y)=>{setMonth(m);setYear(y)}} status={syncError||(hasPending?'Movimientos pendientes de sincronización':!isOnline?'Sin conexión':user.isAnonymous?'Usá la misma cuenta de Google en ambos dispositivos para sincronizar':cloudSynced?'Cambios sincronizados':'Sincronizando con la nube…')} register={addTx} onEditTransaction={editTx} create={addAccount} classic={()=>{setClassic(true);window.scrollTo(0,0)}}/>{settingsPanel}</>;
+ if(!classic)return <><Dashboard adjustmentPending={!!pendingAdjustment} adjustmentError={adjustmentError} discardAdjustment={discardAdjustment} onRetrySync={!user.isAnonymous?syncNow:undefined} profileEmail={user.email||undefined} onProfileAction={profileAction} photoURL={user.photoURL || user.providerData.find(provider=>provider.providerId==='google.com')?.photoURL} loans={groupedLoans.flat()} submitLoan={action=>saveLoan(db,user.uid,accounts,action)} ownerId={user.uid} onSettings={()=>setShowSettings(true)} setPrimaryAccount={setPrimaryAccount} editAccount={editAccount} investments={investmentBreakdown} name={displayName} accounts={accounts} rows={currentTxs} settings={settings} save={saveSettings} summary={summary} month={month} year={year} period={(m,y)=>{setMonth(m);setYear(y)}} status={syncError||(hasPending?'Movimientos pendientes de sincronización':!isOnline?'Sin conexión':user.isAnonymous?'Usá la misma cuenta de Google en ambos dispositivos para sincronizar':cloudSynced&&!pendingAdjustment?'Cambios sincronizados':'Sincronizando con la nube…')} register={addTx} onEditTransaction={editTx} create={addAccount} classic={()=>{setClassic(true);window.scrollTo(0,0)}}/>{settingsPanel}</>;
  const back=<button type="button" onClick={()=>{setClassic(false);window.scrollTo(0,0)}} className="fixed bottom-24 right-3 z-40 rounded-full bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-lg">← Resumen GeFi</button>;
  if(useMobileConcept)return <>{back}{hasPending&&<div role="status" className="fixed top-0 inset-x-0 z-[200] bg-amber-100 text-amber-950 text-xs text-center p-2 pointer-events-none">{syncError || "Movimientos pendientes de sincronización"}</div>}<MobileConcept userName={user.displayName||user.email?.split('@')[0]||'Usuario'} userEmail={user.email||''} userPhotoURL={user.photoURL||undefined} isAnonymousUser={user.isAnonymous} summary={summary} transactions={active} historyTransactions={currentTxs} accounts={accounts} loans={groupedLoans.flat()} investmentBreakdown={investmentBreakdown} settings={settings} onAddTransaction={addTx} onDeleteTransaction={deleteTx} onEditTransaction={editTx} onAddAccount={addAccount} onDeleteAccount={deleteAccount} onSaveSettings={saveSettings} onRepayLoan={repayLoan} onAddLoan={addLoan} onRepayPerson={repayPerson} onWithdrawInvestment={withdrawInvestment} onClearInvestmentBalance={clearInvestmentBalance} onCorrectBalance={correctBalance} onExport={exportAll} onMigrateToAccount={beginAccountMigration} onResetPassword={()=>user.email?sendPasswordResetEmail(auth,user.email):Promise.resolve()} onResetData={resetAllData} onDeleteUserAccount={removeAccount} onLogout={logout} onOpenSupport={()=>setShowSupport(true)}/><SupportModal open={showSupport} onClose={()=>setShowSupport(false)} initialName={user.displayName} initialEmail={user.email} language={settings.language||'es'} source="mobile-app"/></>;
   return <div className="gefi-shell min-h-[100dvh] overflow-x-hidden text-slate-800 dark:text-slate-100">{back}<DesktopSidebar userName={displayName} onSettings={()=>setShowSettings(true)} onHelp={()=>setShowHelp(true)} onLogout={logout}/><div className="gefi-desktop-workspace"><Header user={user} selectedMonth={month} selectedYear={year} onMonthChange={setMonth} onYearChange={setYear} onLogout={logout} darkMode={settings.darkMode} onToggleDarkMode={()=>saveSettings({...settings,darkMode:!settings.darkMode})} hideBalances={settings.hideBalances} onToggleHideBalances={()=>saveSettings({...settings,hideBalances:!settings.hideBalances})} onOpenSettings={()=>setShowSettings(true)} onOpenAccount={()=>setShowAccount(true)}/><main className="gefi-main mx-auto max-w-7xl px-3 sm:px-6">
