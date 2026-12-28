@@ -11,13 +11,16 @@
 .gfpanel h4 {
   margin: 0;
 }
-.gfpanel {
+.gfpanel,
+.gefi-modern-settings {
   --bg: #090e19;
   --card: #111a2a;
   --edge: #222d40;
   --fg: #f1f5ff;
   --mut: #9aa9c2;
   --accent: #79a7ff;
+}
+.gfpanel {
   background: var(--bg);
   color: var(--fg);
   font:
@@ -26,7 +29,8 @@
   min-height: 100vh;
   color-scheme: dark;
 }
-.gfpanel.light {
+.gfpanel.light,
+.gefi-modern-settings.light {
   --bg: #f2f5fb;
   --card: white;
   --fg: #162344;
@@ -858,24 +862,6 @@
 }
 .gfpanel .toast { pointer-events: none; }
 
-.gfpanel + .gefi-settings-overlay {
-  font-family: GeFiManrope, sans-serif;
-  z-index: 300;
-}
-.gfpanel + .gefi-settings-overlay .gefi-settings-footer button {
-  min-height: 44px;
-  font-size: 12px;
-}
-.gfpanel + .gefi-settings-overlay .gefi-settings-footer button:not(.secondary) {
-  background: #2563eb;
-  color: white;
-}
-.gfpanel + .gefi-settings-overlay .gefi-settings-topbar h2 {
-  font-weight: 800;
-}
-.gfpanel + .gefi-settings-overlay .gefi-setting-toggle small {
-  font-size: 12px;
-}
 .gfpanel .loan {color:#c19bff}
 .gfpanel.light .loan {color:#7935ca}
 .gfpanel .debts {overflow-wrap:anywhere}

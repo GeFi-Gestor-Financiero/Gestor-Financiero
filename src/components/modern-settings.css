@@ -1,0 +1,112 @@
+.gefi-modern-settings.gefi-settings-overlay {
+  z-index: 300;
+  font: 600 14px GeFiManrope, sans-serif;
+  background: #020817ab;
+}
+.gefi-modern-settings .gefi-settings-shell {
+  --action: #2e69ed;
+  border-color: var(--edge);
+  color: var(--fg);
+  background: var(--bg);
+  color-scheme: dark;
+}
+.gefi-modern-settings.light .gefi-settings-shell { color-scheme: light; }
+.gefi-modern-settings :is(.gefi-settings-topbar,.gefi-setting-card,.gefi-settings-confirm>section,.gefi-settings-footer) {
+  color: var(--fg);
+  background: var(--card);
+  border-color: var(--edge);
+}
+.gefi-modern-settings .gefi-settings-brand h2 { font-size: 19px; font-weight: 800; }
+.gefi-modern-settings .gefi-settings-brand .gefi-settings-emblem {
+  background: color-mix(in srgb, var(--accent) 17%, transparent);
+  color: var(--accent);
+}
+.gefi-modern-settings .gefi-settings-workspace { grid-template-columns: 248px minmax(0,1fr); }
+.gefi-modern-settings .gefi-settings-sidebar,
+.gefi-modern-settings .gefi-settings-main,
+.gefi-modern-settings .gefi-settings-section-head {
+  background: var(--bg);
+  border-color: var(--edge);
+}
+.gefi-modern-settings .gefi-settings-sidebar nav:first-child { margin-top: 0; }
+.gefi-modern-settings .gefi-settings-sidebar nav + nav {
+  border-top: 1px solid var(--edge);
+  padding-top: 14px;
+  margin-top: 14px;
+}
+.gefi-modern-settings .gefi-settings-sidebar nav>small {
+  font-size: 11px;
+  letter-spacing: .04em;
+  color: var(--mut);
+}
+.gefi-modern-settings .gefi-settings-sidebar nav>button {
+  grid-template-columns: 32px minmax(0,1fr) 16px;
+  min-height: 46px;
+  color: var(--mut);
+  margin-top: 2px;
+}
+.gefi-modern-settings .gefi-settings-sidebar nav>button:hover { background: var(--card); }
+.gefi-modern-settings .gefi-settings-sidebar nav>button.active {
+  background: color-mix(in srgb, var(--accent) 15%, var(--bg));
+  border-color: transparent;
+  color: var(--accent);
+  box-shadow: none;
+}
+.gefi-modern-settings .gefi-settings-sidebar nav>button>span {
+  width: 32px;
+  height: 32px;
+  background: color-mix(in srgb, currentColor 13%, transparent);
+}
+.gefi-modern-settings .gefi-settings-sidebar nav>button strong { font-size: 13px; }
+.gefi-modern-settings :is(.gefi-settings-section-head p,.gefi-setting-card-head p,.gefi-setting-toggle small,.gefi-setting-list article small,.gefi-correction-summary span,.gefi-settings-confirm p,.gefi-import-file small) {
+  color: var(--mut);
+  font-size: 13px;
+}
+.gefi-modern-settings :is(.gefi-setting-card-head h3,.gefi-setting-toggle strong,.gefi-setting-list article strong) { font-size: 14px; }
+.gefi-modern-settings .gefi-setting-card { border-radius: 20px; padding: 20px; }
+.gefi-modern-settings :is(.gefi-setting-card-head>svg,.gefi-setting-text-action) { color: var(--accent); }
+.gefi-modern-settings :is(.gefi-setting-toggle,.gefi-setting-list article,.gefi-correction-summary) { border-color: var(--edge); }
+.gefi-modern-settings :is(.gefi-setting-input,.gefi-setting-form,.gefi-import-file,.gefi-setting-tags>span,.gefi-setting-list-icon,.gefi-setting-count) {
+  background: var(--bg);
+  border-color: var(--edge);
+  color: var(--fg);
+}
+.gefi-modern-settings :is(.gefi-setting-grid label,.gefi-correction-summary strong) { color: var(--fg); }
+.gefi-modern-settings :is(.gefi-setting-grid label,.gefi-setting-text-action,.gefi-settings-feedback,.gefi-setting-tags>span,.gefi-setting-list article>b,.gefi-backup-actions button,.gefi-backup-actions label) { font-size: 13px; }
+.gefi-modern-settings :is(.gefi-settings-topbar>button,.gefi-settings-footer .secondary,.gefi-setting-form .secondary,.gefi-backup-actions button,.gefi-backup-actions label,.gefi-settings-confirm button:not(.danger)) {
+  background: var(--bg);
+  border-color: var(--edge);
+  color: var(--fg);
+}
+.gefi-modern-settings :is(.gefi-settings-footer button:not(.secondary),.gefi-setting-inline-form>button,.gefi-setting-form button:not(.secondary),.gefi-correction-summary>button,.gefi-import-file>button,.gefi-setting-toggle input:checked+i) {
+  background: var(--action);
+}
+.gefi-modern-settings .gefi-settings-footer { justify-content: flex-end; }
+.gefi-modern-settings .gefi-settings-footer button { min-height: 44px; font-size: 13px; }
+.gefi-modern-settings .gefi-settings-mobile-back { display:none; }
+.gefi-modern-settings button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+@media (max-width: 760px) {
+  .gefi-modern-settings.gefi-settings-overlay { background:var(--bg); }
+  .gefi-modern-settings .gefi-settings-workspace { display:grid; grid-template-columns:1fr; overflow:hidden; }
+  .gefi-modern-settings .gefi-settings-sidebar { display:block; overflow:auto; padding:18px 16px 24px; border:0; }
+  .gefi-modern-settings .gefi-settings-sidebar nav { display:block; }
+  .gefi-modern-settings .gefi-settings-sidebar nav>small { display:block; }
+  .gefi-modern-settings .gefi-settings-sidebar nav>button {
+    width:100%; min-height:50px; margin:5px 0; padding:7px 10px;
+    background:var(--card); border-color:var(--edge); color:var(--fg);
+  }
+  .gefi-modern-settings .gefi-settings-sidebar nav>button>svg { display:block; }
+  .gefi-modern-settings .gefi-settings-main { display:none; min-height:0; }
+  .gefi-modern-settings .section-open .gefi-settings-sidebar { display:none; }
+  .gefi-modern-settings .section-open .gefi-settings-main { display:grid; grid-template-rows:auto minmax(0,1fr) auto; }
+  .gefi-modern-settings .gefi-settings-section-body { overflow-y:auto; padding:14px; }
+  .gefi-modern-settings .gefi-settings-footer { position:relative; }
+  .gefi-modern-settings .gefi-settings-mobile-back:not([hidden]) {
+    display:grid; place-items:center; width:38px; height:38px; color:var(--fg);
+    border-radius:11px; border:1px solid var(--edge); background:var(--bg);
+  }
+  .gefi-modern-settings .gefi-settings-mobile-back:not([hidden])+.gefi-settings-emblem { display:none; }
+  .gefi-modern-settings .gefi-setting-card { padding:16px; }
+  .gefi-modern-settings .gefi-setting-card-head>div { min-width: 150px; }
+}

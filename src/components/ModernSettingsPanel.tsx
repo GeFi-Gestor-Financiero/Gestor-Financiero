@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Accessibility, ArchiveRestore, Bell, ChevronRight, Database, Download, ExternalLink, HandCoins, Landmark, Link, Plus, Settings, SlidersHorizontal, Tags, Trash2, WalletCards, X } from 'lucide-react';
+import { Accessibility, ArchiveRestore, ArrowLeft, Bell, ChevronRight, Database, Download, ExternalLink, HandCoins, Landmark, Link, Plus, Settings, SlidersHorizontal, Tags, Trash2, WalletCards, X } from 'lucide-react';
 import { Account, FixedExpense, Loan, Transaction, UserSettings } from '../types';
 import { applyLanguage } from '../i18n';
 import AccessibilityPanel from './AccessibilityPanel';
@@ -11,13 +11,13 @@ type Props={settings:UserSettings;accounts:Account[];fixed?:FixedExpense[];loans
 
 const sections:Array<{id:SectionId;group:string;title:string;description:string;icon:typeof Settings}>=[
  {id:'preferences',group:'Personalización',title:'Preferencias',description:'Idioma, moneda y avisos',icon:SlidersHorizontal},
- {id:'investments',group:'Personalización',title:'Inversiones',description:'Plataformas que utilizás',icon:WalletCards},
- {id:'categories',group:'Organización',title:'Categorías',description:'Clasificación de gastos',icon:Tags},
- {id:'accounts',group:'Organización',title:'Cuentas y saldos',description:'Cuentas, efectivo y correcciones',icon:Landmark},
- {id:'loans',group:'Organización',title:'Préstamos',description:'Personas y deudas',icon:HandCoins},
- {id:'links',group:'Organización',title:'Accesos directos',description:'Tus enlaces frecuentes',icon:Link},
+ {id:'investments',group:'Finanzas',title:'Inversiones',description:'Plataformas que utilizás',icon:WalletCards},
+ {id:'categories',group:'Finanzas',title:'Categorías',description:'Clasificación de gastos',icon:Tags},
+ {id:'accounts',group:'Finanzas',title:'Cuentas y saldos',description:'Cuentas, efectivo y correcciones',icon:Landmark},
+ {id:'loans',group:'Finanzas',title:'Préstamos',description:'Personas y deudas',icon:HandCoins},
+ {id:'links',group:'Personalización',title:'Accesos directos',description:'Tus enlaces frecuentes',icon:Link},
  {id:'trash',group:'Datos',title:'Papelera',description:'Movimientos eliminados',icon:ArchiveRestore},
- {id:'accessibility',group:'Datos',title:'Accesibilidad',description:'Tamaño y legibilidad',icon:Accessibility},
+ {id:'accessibility',group:'Personalización',title:'Accesibilidad',description:'Tamaño y legibilidad',icon:Accessibility},
  {id:'backup',group:'Datos',title:'Respaldo',description:'Exportar o recuperar datos',icon:Database},
 ];
 const normalizeUrl=(raw:string)=>{try{const value=/^https?:\/\//i.test(raw.trim())?raw.trim():`https://${raw.trim()}`;const parsed=new URL(value);return /^https?:$/.test(parsed.protocol)?parsed.toString():''}catch{return ''}};
@@ -29,6 +29,9 @@ export default function ModernSettingsPanel(props:Props){
  const [newCategory,setNewCategory]=useState(''),[accountForm,setAccountForm]=useState(false),[accountDraft,setAccountDraft]=useState({nombre:'',tipo:'Banco' as Account['tipo'],saldoInicial:''});
  const [linkForm,setLinkForm]=useState(false),[linkDraft,setLinkDraft]=useState({nombre:'',url:''}),[loanForm,setLoanForm]=useState(false),[loanDraft,setLoanDraft]=useState({persona:'',monto:0,motivo:'',cuentaId:''});
  const [correctionKind,setCorrectionKind]=useState<CorrectionKind>('accounts'),[correctionTarget,setCorrectionTarget]=useState(String(correctionValues.accounts)),[deleteAccount,setDeleteAccount]=useState<Account|null>(null),[deleteTrash,setDeleteTrash]=useState<Transaction|null>(null),[importFile,setImportFile]=useState<File|null>(null);
+ const [showSection,setShowSection]=useState(false);
+ const body=useRef<HTMLDivElement>(null);
+ useEffect(()=>{ if(body.current)body.current.scrollTop=0; },[active, showSection]);
  const overlay=useRef<HTMLDivElement>(null);
  useEffect(()=>{
   const previous=document.activeElement;
@@ -36,7 +39,7 @@ export default function ModernSettingsPanel(props:Props){
   const originalOverflow=document.body.style.overflow;
   document.body.style.overflow='hidden';
   if(dashboard)dashboard.inert=true;
-  overlay.current?.querySelector<HTMLButtonElement>('.gefi-settings-topbar button')?.focus({preventScroll:true});
+  overlay.current?.querySelector<HTMLButtonElement>('.gefi-settings-topbar > button')?.focus({preventScroll:true});
   return ()=>{
    document.body.style.overflow=originalOverflow;
    if(dashboard)dashboard.inert=false;
@@ -45,7 +48,7 @@ export default function ModernSettingsPanel(props:Props){
  },[]);
  const current=useMemo(()=>sections.find(item=>item.id===active)!,[active]);
  useEffect(()=>{if(draft.language==='en')return applyLanguage('en',false);if(settings.language==='en')return applyLanguage('es',false)},[draft.language,settings.language]);
- const open=(id:SectionId)=>{setActive(id);setError('');setNotice('')};
+ const open=(id:SectionId)=>{setActive(id);setShowSection(true);setError('');setNotice('')};
  const save=async()=>{setSaving(true);setError('');try{await onSave(draft);onClose()}catch{setError('No se pudo guardar la configuración. Intentá nuevamente.')}finally{setSaving(false)}};
  const addCategory=()=>{const value=newCategory.trim();if(!value||draft.categorias.some(item=>item.toLowerCase()===value.toLowerCase()))return;setDraft({...draft,categorias:[...draft.categorias,value]});setNewCategory('')};
  const createAccount=async()=>{if(!accountDraft.nombre.trim()||Number(accountDraft.saldoInicial)<0){setError('Ingresá un nombre y un saldo inicial válido.');return}setSaving(true);try{await onAddAccount({...accountDraft,saldoInicial:Number(accountDraft.saldoInicial),nombre:accountDraft.nombre.trim()});setAccountDraft({nombre:'',tipo:'Banco',saldoInicial:''});setAccountForm(false);setNotice('Cuenta agregada correctamente.')}finally{setSaving(false)}};
@@ -70,12 +73,49 @@ export default function ModernSettingsPanel(props:Props){
   if(active==='accessibility')return <div className="gefi-setting-component"><AccessibilityPanel value={draft.fontScale||'normal'} onChange={fontScale=>setDraft({...draft,fontScale})}/></div>;
   return <div className="gefi-setting-card"><div className="gefi-setting-card-head"><Database/><div><h3>Respaldo de datos</h3><p>Descargá una copia o recuperá información desde un archivo JSON.</p></div></div><div className="gefi-backup-actions"><button onClick={onExport}><Download/>Descargar respaldo</button><label><Database/>Elegir archivo<input type="file" accept="application/json,.json" onChange={event=>setImportFile(event.target.files?.[0]||null)}/></label></div>{importFile&&<div className="gefi-import-file"><span><strong>{importFile.name}</strong><small>El archivo se combinará con tus datos actuales.</small></span><button disabled={saving} onClick={async()=>{setSaving(true);try{await onImport(importFile);setImportFile(null);setNotice('Respaldo importado correctamente.')}catch(reason){setError(reason instanceof Error?reason.message:'No se pudo importar el respaldo.')}finally{setSaving(false)}}}>Importar ahora</button></div>}</div>;
  };
- return <div className="gefi-settings-overlay" ref={overlay} onKeyDown={event=>{
+ return <div className={`gefi-settings-overlay gefi-modern-settings ${settings.darkMode?'':'light'}`} ref={overlay} onKeyDown={event=>{
   if(event.key!=='Escape'||saving)return;
   if(deleteAccount)setDeleteAccount(null);
   else if(deleteTrash)setDeleteTrash(null);
   else onClose();
- }}><section role="dialog" aria-modal="true" aria-label="Ajustes" className="gefi-settings-shell"><header className="gefi-settings-topbar"><div className="gefi-settings-brand"><span><Settings/></span><div><small>GEFI</small><h2>Ajustes</h2></div></div><button onClick={onClose} aria-label="Cerrar ajustes"><X/></button></header><div className="gefi-settings-workspace"><aside className="gefi-settings-sidebar"><div className="gefi-settings-sidebar-intro"><strong>Tu espacio</strong><p>Personalizá GeFi y administrá tus datos.</p></div>{[...new Set(sections.map(item=>item.group))].map(group=><nav key={group} aria-label={group}><small>{group}</small>{sections.filter(item=>item.group===group).map(item=>{const Icon=item.icon;return <button key={item.id} className={active===item.id?'active':''} onClick={()=>open(item.id)}><span><Icon/></span><div><strong>{item.title}</strong><small>{item.description}</small></div><ChevronRight/></button>})}</nav>)}</aside><main className="gefi-settings-main"><header className="gefi-settings-section-head"><div><button className="gefi-settings-mobile-back" onClick={()=>setActive('preferences')} aria-label="Volver al índice">Configuración</button><h1>{current.title}</h1><p>{current.description}</p></div></header><div className="gefi-settings-section-body">{sectionContent()}{error&&<p className="gefi-settings-feedback error">{error}</p>}{notice&&<p className="gefi-settings-feedback success">{notice}</p>}</div><footer className="gefi-settings-footer"><span>Los cambios de esta sección se guardarán en tu cuenta.</span><div><button className="secondary" onClick={onClose}>Cancelar</button><button disabled={saving} onClick={save}>{saving?'Guardando…':'Guardar cambios'}</button></div></footer></main></div></section>{deleteAccount&&<Confirm title="Eliminar cuenta" text={`¿Querés eliminar ${deleteAccount.nombre}? Los movimientos existentes conservarán sus importes.`} confirm="Sí, eliminar" onCancel={()=>setDeleteAccount(null)} onConfirm={async()=>{await onDeleteAccount(deleteAccount.id);setDeleteAccount(null)}}/>}{deleteTrash&&<Confirm title="Eliminar definitivamente" text={`¿Querés eliminar para siempre ${deleteTrash.motivo||deleteTrash.categoria}? Esta acción no se puede deshacer.`} confirm="Eliminar para siempre" onCancel={()=>setDeleteTrash(null)} onConfirm={async()=>{await onPermanentlyDeleteTx(deleteTrash.id);setDeleteTrash(null)}}/>}</div>;
+ }}>
+ <section role="dialog" aria-modal="true" aria-label="Ajustes" className="gefi-settings-shell">
+  <header className="gefi-settings-topbar">
+   <div className="gefi-settings-brand">
+    <button className="gefi-settings-mobile-back" hidden={!showSection} onClick={()=>setShowSection(false)} aria-label="Volver a ajustes"><ArrowLeft/></button>
+    <span className="gefi-settings-emblem" aria-hidden="true"><Settings/></span>
+    <h2>Ajustes</h2>
+   </div>
+   <button onClick={onClose} disabled={saving} aria-label="Cerrar ajustes"><X/></button>
+  </header>
+  <div className={`gefi-settings-workspace ${showSection?'section-open':''}`}>
+   <aside className="gefi-settings-sidebar">
+    {['Personalización','Finanzas','Datos'].map(group=><nav key={group} aria-label={group}>
+     <small>{group}</small>
+     {sections.filter(item=>item.group===group).map(item=>{
+      const Icon=item.icon;
+      return <button key={item.id} className={active===item.id?'active':''} aria-current={active===item.id?'true':undefined} onClick={()=>open(item.id)}>
+       <span><Icon/></span><strong>{item.title}</strong><ChevronRight/>
+      </button>;
+     })}
+    </nav>)}
+   </aside>
+   <main className="gefi-settings-main">
+    <header className="gefi-settings-section-head">
+     <h1>{current.title}</h1><p>{current.description}</p>
+    </header>
+    <div className="gefi-settings-section-body" ref={body}>
+     {sectionContent()}
+     {error&&<p role="alert" className="gefi-settings-feedback error">{error}</p>}
+     {notice&&<p role="status" className="gefi-settings-feedback success">{notice}</p>}
+    </div>
+    <footer className="gefi-settings-footer"><div>
+     <button className="secondary" onClick={onClose} disabled={saving}>Cancelar</button>
+     <button disabled={saving} onClick={save}>{saving?'Guardando…':'Guardar cambios'}</button>
+    </div></footer>
+   </main>
+  </div>
+ </section>{deleteAccount&&<Confirm title="Eliminar cuenta" text={`¿Querés eliminar ${deleteAccount.nombre}? Los movimientos existentes conservarán sus importes.`} confirm="Sí, eliminar" onCancel={()=>setDeleteAccount(null)} onConfirm={async()=>{await onDeleteAccount(deleteAccount.id);setDeleteAccount(null)}}/>}{deleteTrash&&<Confirm title="Eliminar definitivamente" text={`¿Querés eliminar para siempre ${deleteTrash.motivo||deleteTrash.categoria}? Esta acción no se puede deshacer.`} confirm="Eliminar para siempre" onCancel={()=>setDeleteTrash(null)} onConfirm={async()=>{await onPermanentlyDeleteTx(deleteTrash.id);setDeleteTrash(null)}}/>}</div>;
 }
 
 function SettingToggle({title,description,checked,onChange}:{title:string;description:string;checked:boolean;onChange:(checked:boolean)=>void}){return <label className="gefi-setting-toggle"><span><strong>{title}</strong><small>{description}</small></span><input type="checkbox" checked={checked} onChange={event=>onChange(event.target.checked)}/><i aria-hidden="true"/></label>}
