@@ -1,3 +1,4 @@
+import { repaymentPerson } from "../lib/loans";
 import Loans from "./Loans";
 import type { LoanAction } from "../lib/loans";
 import { useAccountNames } from "../lib/useAccountNames";
@@ -351,7 +352,7 @@ export default function Dashboard({
   const [movement, setMovement] = useState<Transaction | null>(null);
   const [movementError, setMovementError] = useState("");
   const editable = (t: Transaction) =>
-    t.categoria !== "Prestamo" &&
+    (t.categoria !== "Prestamo" || !!repaymentPerson(t)) &&
     t.balanceTarget === undefined &&
     t.categoriaDetalle !== "Corrección de saldo" &&
     !/^Corrección de\s/i.test(t.motivo || "");
@@ -367,10 +368,14 @@ export default function Dashboard({
     const data = new FormData(event.currentTarget);
     const fecha = String(data.get("date") || "");
     const monto = Number(data.get("amount"));
-    const tipo = String(data.get("type")) as Transaction["categoria"];
+    const tipo = (
+      repaymentPerson(movement) ? "Prestamo" : String(data.get("type"))
+    ) as Transaction["categoria"];
     const cuentaOrigen = String(data.get("from") || "");
     const cuentaDestino =
-      tipo === "Transferencia" ? String(data.get("to") || "") : "";
+      tipo === "Transferencia" || repaymentPerson(movement)
+        ? String(data.get("to") || "")
+        : "";
     if (
       !fecha ||
       !Number.isFinite(monto) ||
@@ -1139,21 +1144,25 @@ export default function Dashboard({
                 <X />
               </button>
             </div>
-            <label>
-              Tipo de movimiento
-              <select name="type" defaultValue={movementType(movement)}>
-                <option value="Gasto">Gasto</option>
-                <option value="Ingreso">Ingreso</option>
-                <option value="Transferencia">Transferencia</option>
-                {["Inversion", "Desinversion", "Ahorro"].includes(
-                  movement.categoria,
-                ) && (
-                  <option value={movement.categoria}>
-                    {movement.categoria}
-                  </option>
-                )}
-              </select>
-            </label>
+            {repaymentPerson(movement) ? (
+              <p>Devolución de {repaymentPerson(movement)}</p>
+            ) : (
+              <label>
+                Tipo de movimiento
+                <select name="type" defaultValue={movementType(movement)}>
+                  <option value="Gasto">Gasto</option>
+                  <option value="Ingreso">Ingreso</option>
+                  <option value="Transferencia">Transferencia</option>
+                  {["Inversion", "Desinversion", "Ahorro"].includes(
+                    movement.categoria,
+                  ) && (
+                    <option value={movement.categoria}>
+                      {movement.categoria}
+                    </option>
+                  )}
+                </select>
+              </label>
+            )}
             <label>
               Importe en {movement.moneda || "ARS"}
               <input
@@ -1175,47 +1184,55 @@ export default function Dashboard({
                 defaultValue={movement.fecha}
               />
             </label>
-            <label>
-              Detalle
-              <input name="detail" defaultValue={movement.motivo} />
-            </label>
-            <label>
-              Categoría
-              <input
-                name="category"
-                list="movement-categories"
-                defaultValue={movement.categoriaDetalle}
-              />
-            </label>
-            <datalist id="movement-categories">
-              {settings.categorias.map((category) => (
-                <option key={category} value={category} />
-              ))}
-            </datalist>
-            {(["from", "to"] as const).map((field) => {
-              const id =
-                field === "from"
-                  ? movement.cuentaOrigen
-                  : movement.cuentaDestino;
-              return (
-                <label key={field}>
-                  {field === "from"
-                    ? "Cuenta de origen"
-                    : "Destino (para transferencias)"}
-                  <select name={field} defaultValue={id || ""}>
-                    <option value="">Sin asignar</option>
-                    {id && !accounts.some((account) => account.id === id) && (
-                      <option value={id}>Cuenta anterior</option>
-                    )}
-                    {accounts.map((account) => (
-                      <option key={account.id} value={account.id}>
-                        {account.nombre}
-                      </option>
-                    ))}
-                  </select>
+            {!repaymentPerson(movement) && (
+              <>
+                <label>
+                  Detalle
+                  <input name="detail" defaultValue={movement.motivo} />
                 </label>
-              );
-            })}
+                <label>
+                  Categoría
+                  <input
+                    name="category"
+                    list="movement-categories"
+                    defaultValue={movement.categoriaDetalle}
+                  />
+                </label>
+                <datalist id="movement-categories">
+                  {settings.categorias.map((category) => (
+                    <option key={category} value={category} />
+                  ))}
+                </datalist>
+              </>
+            )}
+            {(["from", "to"] as const)
+              .filter((field) => !repaymentPerson(movement) || field === "to")
+              .map((field) => {
+                const id =
+                  field === "from"
+                    ? movement.cuentaOrigen
+                    : movement.cuentaDestino;
+                return (
+                  <label key={field}>
+                    {field === "from"
+                      ? "Cuenta de origen"
+                      : repaymentPerson(movement)
+                        ? "Cuenta de destino"
+                        : "Destino (para transferencias)"}
+                    <select name={field} defaultValue={id || ""}>
+                      <option value="">Sin asignar</option>
+                      {id && !accounts.some((account) => account.id === id) && (
+                        <option value={id}>Cuenta anterior</option>
+                      )}
+                      {accounts.map((account) => (
+                        <option key={account.id} value={account.id}>
+                          {account.nombre}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                );
+              })}
             {movementError && <p role="alert">{movementError}</p>}
             <button className="primary" disabled={busy}>
               {busy ? "Guardando…" : "Guardar movimiento"}

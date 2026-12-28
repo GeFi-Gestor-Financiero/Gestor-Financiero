@@ -1,4 +1,4 @@
-import type { Loan, Account } from "../types";
+import type { Loan, Account, Transaction } from "../types";
 export type LoanAction = {
   persona: string;
   motivo: string;
@@ -66,4 +66,13 @@ export function loanDeltas(
   return account.tipo === "Efectivo"
     ? { accountDelta: 0, loanCashDelta: delta }
     : { accountDelta: delta, loanCashDelta: 0 };
+}
+
+export function repaymentPerson(movement: Transaction) {
+  if (movement.categoria !== "Prestamo") return "";
+  return (
+    /^Devolución de préstamo\s*·\s*(.+)$/i
+      .exec(movement.motivo || "")?.[1]
+      .trim() || ""
+  );
 }

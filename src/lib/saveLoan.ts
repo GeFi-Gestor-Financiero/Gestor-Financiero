@@ -39,6 +39,10 @@ export async function saveLoan(
     ...(repay
       ? {
           cuentaDestino: cuentaId,
+          repaymentAllocations: changes.map(({ loan, updated }) => ({
+            loanId: loan.id,
+            monto: updated.pagos.at(-1)!.monto,
+          })),
           motivo: "Devolución de préstamo · " + persona,
           categoriaDetalle: "Pago de préstamo",
         }
@@ -81,7 +85,14 @@ export async function saveLoan(
                 Math.round((loan.monto - remaining(updated)) * 100) / 100,
             });
           else
-            tx.update(target, { pagos: updated.pagos, estado: updated.estado });
+            tx.update(target, {
+              pagos: updated.pagos.map((payment, i) =>
+                i === updated.pagos.length - 1
+                  ? { ...payment, movementId: id }
+                  : payment,
+              ),
+              estado: updated.estado,
+            });
         };
       }),
     );

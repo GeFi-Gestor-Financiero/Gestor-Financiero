@@ -1,3 +1,5 @@
+import {editRepayment} from "./lib/editRepayment";
+import {repaymentPerson} from "./lib/loans";
 import {saveLoan} from './lib/saveLoan';
 import {writeMessage,isDailyWriteLimit,dailyLimitMessage} from './lib/writeErrors';
 import {openingBalance,wealthSummary} from './lib/ledger';
@@ -334,6 +336,10 @@ export default function App() {
  const editTx=async(next:Transaction)=>{
   const previous=txs.find(item=>item.id===next.id);
   if(!previous||previous.deletedAt||!next.fecha||!Number.isFinite(next.monto)||next.monto<=0)throw Error('Revisá la fecha y el importe.');
+  if(repaymentPerson(previous)){
+   await editRepayment(db,user.uid,accounts,loans,txs,previous,next);
+   return;
+  }
   const balanceOrigin=previous.balanceOrigin||'baseline';
   const accountDelta=balanceOrigin==='new'
    ? accountImpact(next,accounts)
