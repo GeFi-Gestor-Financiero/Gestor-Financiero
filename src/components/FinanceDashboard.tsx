@@ -75,6 +75,7 @@ type Props = {
   accounts: Account[];
   rows: Transaction[];
   name: string;
+  photoURL?: string | null;
   summary: {
     income: number;
     expense: number;
@@ -121,6 +122,7 @@ export default function Dashboard({
   accounts: cloudAccounts,
   rows,
   name,
+  photoURL,
   summary,
   month,
   year,
@@ -351,6 +353,7 @@ export default function Dashboard({
   ];
   const [movement, setMovement] = useState<Transaction | null>(null);
   const [movementError, setMovementError] = useState("");
+  const [failedPhoto, setFailedPhoto] = useState<string | null>(null);
   const editable = (t: Transaction) =>
     (t.categoria !== "Prestamo" || !!repaymentPerson(t)) &&
     t.balanceTarget === undefined &&
@@ -605,7 +608,18 @@ export default function Dashboard({
         </button>
         <div className="foot">
           <div className="flex">
-            <b className="avatar">{name[0]?.toUpperCase()}</b>
+            <b className="avatar">
+              {photoURL && failedPhoto !== photoURL ? (
+                <img
+                  src={photoURL}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  onError={() => setFailedPhoto(photoURL)}
+                />
+              ) : (
+                name[0]?.toUpperCase()
+              )}
+            </b>
             <div>
               {name}
               <br />
