@@ -934,3 +934,9 @@
 .gfpanel .home-accounts .account-shortcuts {margin:4px 0 0;border-top:1px solid var(--edge);gap:10px}
 .gfpanel .home-accounts .account-shortcuts .link {padding:8px 0 0;gap:4px;font-size:12px}
 .gfpanel .row .movement-edit { flex: none; padding: 6px; color: var(--accent); }
+.gfpanel .movement-row .movement-amount {
+  margin-inline-start: auto;
+  max-width: 40%;
+  text-align: end;
+  overflow-wrap: anywhere;
+}

@@ -1023,7 +1023,7 @@ export default function Dashboard({
                             index
                           ] || Briefcase;
                 return (
-                  <div className="row" key={t.id}>
+                  <div className="row movement-row" key={t.id}>
                     <b className={"icon " + movementTone(t)}>
                       <Icon />
                     </b>
@@ -1038,11 +1038,12 @@ export default function Dashboard({
                     </div>
                     <div
                       className={
-                        t.categoria === "Prestamo"
+                        "movement-amount " +
+                        (t.categoria === "Prestamo"
                           ? "loan"
                           : direction(t) > 0
                             ? "green"
-                            : ""
+                            : "")
                       }
                     >
                       {direction(t) > 0 ? "+ " : direction(t) < 0 ? "− " : ""}
