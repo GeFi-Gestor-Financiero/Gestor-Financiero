@@ -107,6 +107,7 @@ type Props = {
     a: Pick<Account, "nombre" | "tipo" | "saldoInicial">,
     makePrimary?: boolean,
   ) => Promise<void>;
+  onEditTransaction: (transaction: Transaction) => Promise<void>;
   register: (t: Omit<Transaction, "id" | "createdAt" | "uid">) => Promise<void>;
 };
 export default function Dashboard({
@@ -130,6 +131,7 @@ export default function Dashboard({
   setPrimaryAccount,
   editAccount,
   register,
+  onEditTransaction,
 }: Props) {
   const names = useAccountNames(ownerId, cloudAccounts, editAccount);
   const { accounts } = names;
@@ -346,6 +348,80 @@ export default function Dashboard({
       hint: label,
     },
   ];
+  const [movement, setMovement] = useState<Transaction | null>(null);
+  const [movementError, setMovementError] = useState("");
+  const editable = (t: Transaction) =>
+    t.categoria !== "Prestamo" &&
+    t.balanceTarget === undefined &&
+    t.categoriaDetalle !== "Corrección de saldo" &&
+    !/^Corrección de\s/i.test(t.motivo || "");
+  const movementType = (t: Transaction) => {
+    if (t.categoria === "Ef+" || t.categoria === "Efectivo") return "Ingreso";
+    if (t.categoria === "Ef-" || t.categoria === "Gasto efectivo")
+      return "Gasto";
+    return t.categoria;
+  };
+  const saveMovement = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!movement || busy) return;
+    const data = new FormData(event.currentTarget);
+    const fecha = String(data.get("date") || "");
+    const monto = Number(data.get("amount"));
+    const tipo = String(data.get("type")) as Transaction["categoria"];
+    const cuentaOrigen = String(data.get("from") || "");
+    const cuentaDestino =
+      tipo === "Transferencia" ? String(data.get("to") || "") : "";
+    if (
+      !fecha ||
+      !Number.isFinite(monto) ||
+      monto <= 0 ||
+      (tipo === "Transferencia" &&
+        (!cuentaOrigen || !cuentaDestino || cuentaOrigen === cuentaDestino))
+    ) {
+      setMovementError("Revisá la fecha, el importe y las cuentas elegidas.");
+      return;
+    }
+    const cashSource = accounts.some(
+      (a) => a.id === cuentaOrigen && a.tipo === "Efectivo",
+    );
+    const keepType =
+      tipo === movementType(movement) &&
+      cuentaOrigen === (movement.cuentaOrigen || "");
+    const categoria = keepType
+      ? movement.categoria
+      : cashSource && tipo === "Ingreso"
+        ? "Ef+"
+        : cashSource && tipo === "Gasto"
+          ? "Ef-"
+          : tipo;
+    B(true);
+    setMovementError("");
+    try {
+      await onEditTransaction({
+        ...movement,
+        fecha,
+        monto,
+        categoria,
+        cuentaOrigen,
+        cuentaDestino,
+        motivo: String(data.get("detail") || "").trim(),
+        categoriaDetalle: String(data.get("category") || "").trim(),
+      });
+      setMovement(null);
+      period(Number(fecha.slice(5, 7)) - 1, Number(fecha.slice(0, 4)));
+      S("Movimiento actualizado");
+      window.setTimeout(() => S(""), 3500);
+    } catch (error) {
+      setMovementError(
+        writeMessage(
+          error,
+          "No se pudo guardar el movimiento. Volvé a intentar.",
+        ),
+      );
+    } finally {
+      B(false);
+    }
+  };
   const add = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (busy) return;
@@ -976,6 +1052,19 @@ export default function Dashboard({
                         {t.fecha.slice(5).split("-").reverse().join("/")}
                       </span>
                     </div>
+                    {editable(t) && (
+                      <button
+                        type="button"
+                        className="movement-edit"
+                        aria-label={"Editar movimiento " + (t.motivo || c)}
+                        onClick={() => {
+                          setMovementError("");
+                          setMovement(t);
+                        }}
+                      >
+                        <Pencil />
+                      </button>
+                    )}
                   </div>
                 );
               })}
@@ -1027,6 +1116,112 @@ export default function Dashboard({
           </button>
         </footer>
       </main>
+      {movement && (
+        <div className="overlay">
+          <form
+            aria-label="Editar movimiento"
+            role="dialog"
+            aria-modal="true"
+            onSubmit={saveMovement}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && !busy) setMovement(null);
+            }}
+          >
+            <div className="flex">
+              <h4>Editar movimiento</h4>
+              <button
+                type="button"
+                disabled={busy}
+                aria-label="Cerrar"
+                onClick={() => setMovement(null)}
+              >
+                <X />
+              </button>
+            </div>
+            <label>
+              Tipo de movimiento
+              <select name="type" defaultValue={movementType(movement)}>
+                <option value="Gasto">Gasto</option>
+                <option value="Ingreso">Ingreso</option>
+                <option value="Transferencia">Transferencia</option>
+                {["Inversion", "Desinversion", "Ahorro"].includes(
+                  movement.categoria,
+                ) && (
+                  <option value={movement.categoria}>
+                    {movement.categoria}
+                  </option>
+                )}
+              </select>
+            </label>
+            <label>
+              Importe en {movement.moneda || "ARS"}
+              <input
+                name="amount"
+                type={hide ? "password" : "number"}
+                inputMode="decimal"
+                step="any"
+                autoFocus
+                required
+                defaultValue={movement.monto}
+              />
+            </label>
+            <label>
+              Fecha
+              <input
+                name="date"
+                type="date"
+                required
+                defaultValue={movement.fecha}
+              />
+            </label>
+            <label>
+              Detalle
+              <input name="detail" defaultValue={movement.motivo} />
+            </label>
+            <label>
+              Categoría
+              <input
+                name="category"
+                list="movement-categories"
+                defaultValue={movement.categoriaDetalle}
+              />
+            </label>
+            <datalist id="movement-categories">
+              {settings.categorias.map((category) => (
+                <option key={category} value={category} />
+              ))}
+            </datalist>
+            {(["from", "to"] as const).map((field) => {
+              const id =
+                field === "from"
+                  ? movement.cuentaOrigen
+                  : movement.cuentaDestino;
+              return (
+                <label key={field}>
+                  {field === "from"
+                    ? "Cuenta de origen"
+                    : "Destino (para transferencias)"}
+                  <select name={field} defaultValue={id || ""}>
+                    <option value="">Sin asignar</option>
+                    {id && !accounts.some((account) => account.id === id) && (
+                      <option value={id}>Cuenta anterior</option>
+                    )}
+                    {accounts.map((account) => (
+                      <option key={account.id} value={account.id}>
+                        {account.nombre}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              );
+            })}
+            {movementError && <p role="alert">{movementError}</p>}
+            <button className="primary" disabled={busy}>
+              {busy ? "Guardando…" : "Guardar movimiento"}
+            </button>
+          </form>
+        </div>
+      )}
       {modal === "wealth" && (
         <div
           className="overlay"
