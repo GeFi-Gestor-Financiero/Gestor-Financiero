@@ -101,7 +101,7 @@ type Props = {
   onSettings: () => void;
   classic: () => void;
   status: string;
-  onRetrySync?: () => void;
+  onRetrySync?: () => Promise<number>;
   profileEmail?: string;
   editAccount: (
     account: Account,
@@ -362,6 +362,37 @@ export default function Dashboard({
   const [movement, setMovement] = useState<Transaction | null>(null);
   const [movementError, setMovementError] = useState("");
   const [failedPhoto, setFailedPhoto] = useState<string | null>(null);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncResult, setSyncResult] = useState<{
+    text: string;
+    error: boolean;
+  } | null>(null);
+  const syncNow = async () => {
+    if (!onRetrySync || syncBusy) return;
+    setSyncBusy(true);
+    setSyncResult(null);
+    names.reload();
+    try {
+      const count = await onRetrySync();
+      setSyncResult({
+        text:
+          count === 1
+            ? "La nube confirmó 1 movimiento."
+            : `La nube confirmó ${count} movimientos.`,
+        error: false,
+      });
+    } catch (error) {
+      setSyncResult({
+        text: writeMessage(
+          error,
+          "No se pudo consultar la nube. Revisá la conexión y volvé a intentar.",
+        ),
+        error: true,
+      });
+    } finally {
+      setSyncBusy(false);
+    }
+  };
   const [profileOpen, setProfileOpen] = useState(false);
   const avatar = (
     <b className="avatar">
@@ -712,14 +743,23 @@ export default function Dashboard({
               <button
                 type="button"
                 className="link"
-                onClick={() => {
-                  onRetrySync();
-                  names.reload();
-                }}
+                disabled={syncBusy}
+                onClick={syncNow}
               >
-                <RefreshCw /> Sincronizar ahora
+                <RefreshCw />{" "}
+                {syncBusy ? "Consultando la nube…" : "Sincronizar ahora"}
               </button>
             )}
+            <div
+              className={
+                syncResult?.error
+                  ? "sync-result sync-result-error"
+                  : "sync-result"
+              }
+              aria-live="polite"
+            >
+              {syncBusy ? "Conectando con GeFi…" : syncResult?.text}
+            </div>
           </div>
         )}
         {!page && (

@@ -959,3 +959,5 @@
 .gfpanel .sync-status { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 12px; margin-bottom: 8px; }
 .gfpanel .sync-status .link { padding: 8px 0; }
 .gfpanel .profile-dialog p { overflow-wrap: anywhere; }
+.gfpanel .sync-result { flex-basis: 100%; color: var(--mut); font-size: 13px; }
+.gfpanel .sync-result-error { color: var(--fg); }

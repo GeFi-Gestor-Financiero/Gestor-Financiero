@@ -7,7 +7,7 @@ import Dashboard from './components/FinanceDashboard';
 import { changedFields, mergeTransactions, localDate } from './lib/transactionSync';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { User, deleteUser, reauthenticateWithPopup, onAuthStateChanged, sendPasswordResetEmail, signOut } from 'firebase/auth';
-import { addDoc, collection, deleteDoc, doc, getDocs, getDocsFromServer, waitForPendingWrites, onSnapshot, orderBy, query, setDoc, updateDoc, writeBatch, runTransaction } from 'firebase/firestore';
+import { addDoc, collection, deleteDoc, doc, getDocFromServer, getDocs, getDocsFromServer, waitForPendingWrites, onSnapshot, orderBy, query, setDoc, updateDoc, writeBatch, runTransaction } from 'firebase/firestore';
 import { Download, Plus, ExternalLink, Link as LinkIcon, Trash2, X, Pencil, LayoutDashboard, ReceiptText, Target, CalendarDays, HandCoins, Settings, CircleHelp, LogOut } from 'lucide-react';
 import { auth, authProvider, db } from './firebase';
 import { Account, Loan, FixedExpense, IolInvestmentSnapshot, MonthlyClosure, Transaction, UserSettings } from './types';
@@ -285,6 +285,28 @@ export default function App() {
   return ()=>{document.removeEventListener('visibilitychange',resume);window.removeEventListener('online',resume);window.removeEventListener('gefi:notification-available',resume);clearInterval(timer)};
  },[user]);
  const removingData = useRef(false);
+ const syncNow=async()=>{
+  if(!user||!navigator.onLine)throw Error('Conectate a internet para sincronizar.');
+  if(removingData.current)throw Error('Esperá a que termine el borrado.');
+  retryCloudSync();
+  const uid=user.uid;
+  let timeout:number|undefined;
+  try{
+   const [transactions]=await Promise.race([
+    Promise.all([
+     getDocsFromServer(collection(db,'users',uid,'transactions')),
+     getDocsFromServer(collection(db,'users',uid,'accounts')),
+     getDocFromServer(doc(db,'users',uid,'settings','finance')),
+    ]),
+    new Promise<never>((_,reject)=>{
+     timeout=window.setTimeout(()=>reject(Error('La nube no respondió a tiempo. Tus cambios pendientes se conservan.')),12000);
+    }),
+   ]);
+   if(auth.currentUser?.uid!==uid)throw Error('La sesión cambió durante la sincronización.');
+   const confirmed=transactions.docs.filter(item=>!item.metadata.hasPendingWrites&&!item.data().deletedAt).length;
+   return confirmed;
+  }finally{window.clearTimeout(timeout)}
+ };
  const hasPending = txs.some(item=>item.id.startsWith('local-'));
  useEffect(()=>{
   if(removingData.current)return;
@@ -507,7 +529,7 @@ export default function App() {
  const receipt=lastEntry && currentTxs.find(t=>t.id===lastEntry || t.id===`local-${lastEntry}`);
 
  const settingsPanel=showSettings&&<ModernSettingsPanel settings={settings} accounts={accounts} fixed={fixed} loans={loans} trashedTxs={trashedTxs} investmentBalances={investmentBreakdown.map(({name,value,source})=>({name,value,source}))} correctionValues={{accounts:summary.accounts,cash:summary.cash,patrimony:summary.patrimonio,investment:summary.investment}} onCorrectBalance={correctBalance} onRestoreTx={restoreTx} onPermanentlyDeleteTx={permanentlyDeleteTx} onClose={()=>setShowSettings(false)} onSave={saveSettings} onExport={exportAll} onImport={importBackup} onAddAccount={addAccount} onDeleteAccount={deleteAccount} onAddLoan={addLoan}/>;
- if(!classic)return <><Dashboard onRetrySync={isOnline&&!user.isAnonymous?retryCloudSync:undefined} profileEmail={user.email||undefined} onProfileAction={profileAction} photoURL={user.photoURL || user.providerData.find(provider=>provider.providerId==='google.com')?.photoURL} loans={groupedLoans.flat()} submitLoan={action=>saveLoan(db,user.uid,accounts,action)} ownerId={user.uid} onSettings={()=>setShowSettings(true)} setPrimaryAccount={setPrimaryAccount} editAccount={editAccount} investments={investmentBreakdown} name={displayName} accounts={accounts} rows={currentTxs} settings={settings} save={saveSettings} summary={summary} month={month} year={year} period={(m,y)=>{setMonth(m);setYear(y)}} status={syncError||(hasPending?'Movimientos pendientes de sincronización':!isOnline?'Sin conexión':user.isAnonymous?'Usá la misma cuenta de Google en ambos dispositivos para sincronizar':cloudSynced?'Cambios sincronizados':'Sincronizando con la nube…')} register={addTx} onEditTransaction={editTx} create={addAccount} classic={()=>{setClassic(true);window.scrollTo(0,0)}}/>{settingsPanel}</>;
+ if(!classic)return <><Dashboard onRetrySync={!user.isAnonymous?syncNow:undefined} profileEmail={user.email||undefined} onProfileAction={profileAction} photoURL={user.photoURL || user.providerData.find(provider=>provider.providerId==='google.com')?.photoURL} loans={groupedLoans.flat()} submitLoan={action=>saveLoan(db,user.uid,accounts,action)} ownerId={user.uid} onSettings={()=>setShowSettings(true)} setPrimaryAccount={setPrimaryAccount} editAccount={editAccount} investments={investmentBreakdown} name={displayName} accounts={accounts} rows={currentTxs} settings={settings} save={saveSettings} summary={summary} month={month} year={year} period={(m,y)=>{setMonth(m);setYear(y)}} status={syncError||(hasPending?'Movimientos pendientes de sincronización':!isOnline?'Sin conexión':user.isAnonymous?'Usá la misma cuenta de Google en ambos dispositivos para sincronizar':cloudSynced?'Cambios sincronizados':'Sincronizando con la nube…')} register={addTx} onEditTransaction={editTx} create={addAccount} classic={()=>{setClassic(true);window.scrollTo(0,0)}}/>{settingsPanel}</>;
  const back=<button type="button" onClick={()=>{setClassic(false);window.scrollTo(0,0)}} className="fixed bottom-24 right-3 z-40 rounded-full bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-lg">← Resumen GeFi</button>;
  if(useMobileConcept)return <>{back}{hasPending&&<div role="status" className="fixed top-0 inset-x-0 z-[200] bg-amber-100 text-amber-950 text-xs text-center p-2 pointer-events-none">{syncError || "Movimientos pendientes de sincronización"}</div>}<MobileConcept userName={user.displayName||user.email?.split('@')[0]||'Usuario'} userEmail={user.email||''} userPhotoURL={user.photoURL||undefined} isAnonymousUser={user.isAnonymous} summary={summary} transactions={active} historyTransactions={currentTxs} accounts={accounts} loans={groupedLoans.flat()} investmentBreakdown={investmentBreakdown} settings={settings} onAddTransaction={addTx} onDeleteTransaction={deleteTx} onEditTransaction={editTx} onAddAccount={addAccount} onDeleteAccount={deleteAccount} onSaveSettings={saveSettings} onRepayLoan={repayLoan} onAddLoan={addLoan} onRepayPerson={repayPerson} onWithdrawInvestment={withdrawInvestment} onClearInvestmentBalance={clearInvestmentBalance} onCorrectBalance={correctBalance} onExport={exportAll} onMigrateToAccount={beginAccountMigration} onResetPassword={()=>user.email?sendPasswordResetEmail(auth,user.email):Promise.resolve()} onResetData={resetAllData} onDeleteUserAccount={removeAccount} onLogout={logout} onOpenSupport={()=>setShowSupport(true)}/><SupportModal open={showSupport} onClose={()=>setShowSupport(false)} initialName={user.displayName} initialEmail={user.email} language={settings.language||'es'} source="mobile-app"/></>;
   return <div className="gefi-shell min-h-[100dvh] overflow-x-hidden text-slate-800 dark:text-slate-100">{back}<DesktopSidebar userName={displayName} onSettings={()=>setShowSettings(true)} onHelp={()=>setShowHelp(true)} onLogout={logout}/><div className="gefi-desktop-workspace"><Header user={user} selectedMonth={month} selectedYear={year} onMonthChange={setMonth} onYearChange={setYear} onLogout={logout} darkMode={settings.darkMode} onToggleDarkMode={()=>saveSettings({...settings,darkMode:!settings.darkMode})} hideBalances={settings.hideBalances} onToggleHideBalances={()=>saveSettings({...settings,hideBalances:!settings.hideBalances})} onOpenSettings={()=>setShowSettings(true)} onOpenAccount={()=>setShowAccount(true)}/><main className="gefi-main mx-auto max-w-7xl px-3 sm:px-6">
