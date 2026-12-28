@@ -30,10 +30,12 @@ const actions = {
 
 export default function ProfileActions({
   name,
+  email,
   close,
   execute,
 }: {
   name: string;
+  email?: string;
   close: () => void;
   execute: (action: ProfileAction) => Promise<void>;
 }) {
@@ -115,7 +117,15 @@ export default function ProfileActions({
         </>
       ) : (
         <>
-          <p>{name}</p>
+          <p>
+            {name}
+            {email && (
+              <>
+                <br />
+                <span>{email}</span>
+              </>
+            )}
+          </p>
           <div className="profile-options">
             {(Object.keys(actions) as ProfileAction[]).map((key) => {
               const { icon: Icon, label } = actions[key];

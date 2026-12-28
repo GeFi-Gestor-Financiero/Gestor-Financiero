@@ -956,3 +956,6 @@
   .gfpanel aside .profile-trigger { display: none; }
   .gfpanel .profile-trigger-mobile { display: inline-flex; padding: 0; border-radius: 50%; }
 }
+.gfpanel .sync-status { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 12px; margin-bottom: 8px; }
+.gfpanel .sync-status .link { padding: 8px 0; }
+.gfpanel .profile-dialog p { overflow-wrap: anywhere; }

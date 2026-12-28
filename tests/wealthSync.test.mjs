@@ -21,3 +21,12 @@ test('los movimientos remotos llegan sin duplicar el pendiente local',()=>{
   assert.deepEqual(mergeTransactions(remote,[pending]),[pending,remote[1]])
   assert.deepEqual(mergeTransactions(remote,[]),remote)
 })
+
+test('una respuesta local incompleta conserva movimientos hasta recibir el estado del servidor',()=>{
+  const pending={id:'local-1',monto:100}
+  const cached={id:'2',monto:200}
+  const current=[pending,cached]
+  assert.deepEqual(mergeTransactions([],current,true),current)
+  assert.deepEqual(mergeTransactions([{id:'1',monto:100}],current,true),current)
+  assert.deepEqual(mergeTransactions([],current),[pending])
+})

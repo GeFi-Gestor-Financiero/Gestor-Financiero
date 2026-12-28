@@ -8,6 +8,7 @@ import React, { useState } from "react";
 import {
   LayoutDashboard,
   ArrowLeftRight,
+  RefreshCw,
   ChartPie,
   Wallet,
   HandCoins,
@@ -100,6 +101,8 @@ type Props = {
   onSettings: () => void;
   classic: () => void;
   status: string;
+  onRetrySync?: () => void;
+  profileEmail?: string;
   editAccount: (
     account: Account,
     name: string,
@@ -133,6 +136,8 @@ export default function Dashboard({
   onSettings,
   classic,
   status,
+  onRetrySync,
+  profileEmail,
   create,
   setPrimaryAccount,
   editAccount,
@@ -697,11 +702,25 @@ export default function Dashboard({
           </div>
         )}
         {status && (
-          <p role="status">
-            {names.pending.size && status === "Cambios sincronizados"
-              ? "Hay nombres de cuentas pendientes de sincronización"
-              : status}
-          </p>
+          <div className="sync-status">
+            <p role="status">
+              {names.pending.size && status === "Cambios sincronizados"
+                ? "Hay nombres de cuentas pendientes de sincronización"
+                : status}
+            </p>
+            {onRetrySync && (
+              <button
+                type="button"
+                className="link"
+                onClick={() => {
+                  onRetrySync();
+                  names.reload();
+                }}
+              >
+                <RefreshCw /> Sincronizar ahora
+              </button>
+            )}
+          </div>
         )}
         {!page && (
           <section className="overview">
@@ -1162,6 +1181,7 @@ export default function Dashboard({
       {profileOpen && (
         <ProfileActions
           name={name}
+          email={profileEmail}
           close={() => setProfileOpen(false)}
           execute={onProfileAction}
         />
