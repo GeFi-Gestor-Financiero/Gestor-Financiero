@@ -7,7 +7,7 @@ import Dashboard from './components/FinanceDashboard';
 import { changedFields, mergeTransactions, localDate } from './lib/transactionSync';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { User, deleteUser, reauthenticateWithPopup, onAuthStateChanged, sendPasswordResetEmail, signOut } from 'firebase/auth';
-import { addDoc, collection, deleteDoc, doc, getDocFromServer, getDocs, getDocsFromServer, waitForPendingWrites, onSnapshot, orderBy, query, setDoc, updateDoc, writeBatch, runTransaction } from 'firebase/firestore';
+import { addDoc, collection, deleteDoc, doc, getDocFromServer, getDocs, getDocsFromServer, waitForPendingWrites, onSnapshot, orderBy, query, setDoc, updateDoc, writeBatch, runTransaction, type QuerySnapshot, type DocumentSnapshot } from 'firebase/firestore';
 import { Download, Plus, ExternalLink, Link as LinkIcon, Trash2, X, Pencil, LayoutDashboard, ReceiptText, Target, CalendarDays, HandCoins, Settings, CircleHelp, LogOut } from 'lucide-react';
 import { auth, authProvider, db } from './firebase';
 import { Account, Loan, FixedExpense, IolInvestmentSnapshot, MonthlyClosure, Transaction, UserSettings } from './types';
@@ -245,13 +245,30 @@ export default function App() {
    });
   }
  },[txs,user,isOnline]);
+ const applyCloudTransactions=(snapshot:QuerySnapshot)=>{
+  const remote=snapshot.docs.map(item=>({...item.data(),id:item.id} as Transaction));
+  setTxs(current=>mergeTransactions(remote,current,snapshot.metadata.fromCache)
+   .sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)));
+ };
+ const applyCloudCollection=<T extends {id:string}>(snapshot:QuerySnapshot,setRows:React.Dispatch<React.SetStateAction<T[]>>)=>{
+  const remote=snapshot.docs.map(item=>({...item.data(),id:item.id} as T));
+  setRows(current=>mergeCached(remote,snapshot.metadata.fromCache?current:current.filter(item=>item.id.startsWith('local-'))));
+ };
+ const applyCloudSettings=(snapshot:DocumentSnapshot)=>{
+  if(!snapshot.exists())return;
+  const saved=snapshot.data() as Partial<UserSettings>;
+  const base=SUPPORTED_CURRENCIES.includes((saved.monedaBase||'') as typeof SUPPORTED_CURRENCIES[number])?saved.monedaBase!:defaults.monedaBase;
+  const next=normalizeSettings({...saved,monedaBase:base,monedas:[base,...SUPPORTED_CURRENCIES.filter(currency=>currency!==base)]});
+  setSettings(next);
+  if(next.onboardingCompleted===false)setShowTutorial(true);
+ };
  useEffect(()=>{if(!user)return; listenerFailed.current=false;
  const syncFailure=(err:unknown)=>{listenerFailed.current=true;setCloudSynced(false);setSyncError(writeMessage(err,'No se pudo sincronizar con la nube.'))}; const unsubs=[
-  onSnapshot(collection(db,'users',user.uid,'transactions'),{includeMetadataChanges:true},s=>{updateSyncSource('transactions',s.metadata.fromCache,s.metadata.hasPendingWrites);if(!listenerFailed.current&&!s.metadata.fromCache&&!s.metadata.hasPendingWrites)setSyncError('');setTxs(current=>mergeTransactions(s.docs.map(d=>({...d.data(),id:d.id} as Transaction)),current,s.metadata.fromCache).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)))},syncFailure),
-  onSnapshot(doc(db,'users',user.uid,'settings','finance'),{includeMetadataChanges:true},s=>{const {fromCache,hasPendingWrites}=s.metadata;updateSyncSource('settings',fromCache,hasPendingWrites);if(s.exists()){const saved=s.data() as Partial<UserSettings>,base=SUPPORTED_CURRENCIES.includes((saved.monedaBase||'') as typeof SUPPORTED_CURRENCIES[number])?saved.monedaBase!:defaults.monedaBase,next=normalizeSettings({...saved,monedaBase:base,monedas:[base,...SUPPORTED_CURRENCIES.filter(currency=>currency!==base)]});setSettings(next);if(next.onboardingCompleted===false)setShowTutorial(true)}else if(!fromCache&&!hasPendingWrites&&!setupAttempts.current.has(user.uid)){setupAttempts.current.add(user.uid);const next={...localizedDefaults(),onboardingCompleted:false};setSettings(next);setShowTutorial(true);setDoc(doc(db,'users',user.uid,'settings','finance'),next).catch(syncFailure)}},syncFailure),
-  onSnapshot(collection(db,'users',user.uid,'accounts'),{includeMetadataChanges:true},s=>{updateSyncSource('accounts',s.metadata.fromCache,s.metadata.hasPendingWrites);setAccounts(current=>mergeCached(s.docs.map(d=>({id:d.id,...d.data()} as Account)),s.metadata.fromCache?current:current.filter(x=>x.id.startsWith('local-'))))},syncFailure),
-  onSnapshot(collection(db,'users',user.uid,'fixedExpenses'),{includeMetadataChanges:true},s=>{updateSyncSource('fixedExpenses',s.metadata.fromCache,s.metadata.hasPendingWrites);setFixed(current=>mergeCached(s.docs.map(d=>({id:d.id,...d.data()} as FixedExpense)),s.metadata.fromCache?current:current.filter(x=>x.id.startsWith('local-'))))},syncFailure),
-  onSnapshot(collection(db,'users',user.uid,'loans'),{includeMetadataChanges:true},s=>{updateSyncSource('loans',s.metadata.fromCache,s.metadata.hasPendingWrites);setLoans(current=>mergeCached(s.docs.map(d=>({id:d.id,...d.data()} as Loan)),s.metadata.fromCache?current:current.filter(x=>x.id.startsWith('local-'))))},syncFailure),
+  onSnapshot(collection(db,'users',user.uid,'transactions'),{includeMetadataChanges:true},s=>{updateSyncSource('transactions',s.metadata.fromCache,s.metadata.hasPendingWrites);if(!listenerFailed.current&&!s.metadata.fromCache&&!s.metadata.hasPendingWrites)setSyncError('');applyCloudTransactions(s)},syncFailure),
+  onSnapshot(doc(db,'users',user.uid,'settings','finance'),{includeMetadataChanges:true},s=>{const {fromCache,hasPendingWrites}=s.metadata;updateSyncSource('settings',fromCache,hasPendingWrites);if(s.exists())applyCloudSettings(s);else if(!fromCache&&!hasPendingWrites&&!setupAttempts.current.has(user.uid)){setupAttempts.current.add(user.uid);const next={...localizedDefaults(),onboardingCompleted:false};setSettings(next);setShowTutorial(true);setDoc(doc(db,'users',user.uid,'settings','finance'),next).catch(syncFailure)}},syncFailure),
+  onSnapshot(collection(db,'users',user.uid,'accounts'),{includeMetadataChanges:true},s=>{updateSyncSource('accounts',s.metadata.fromCache,s.metadata.hasPendingWrites);applyCloudCollection<Account>(s,setAccounts)},syncFailure),
+  onSnapshot(collection(db,'users',user.uid,'fixedExpenses'),{includeMetadataChanges:true},s=>{updateSyncSource('fixedExpenses',s.metadata.fromCache,s.metadata.hasPendingWrites);applyCloudCollection<FixedExpense>(s,setFixed)},syncFailure),
+  onSnapshot(collection(db,'users',user.uid,'loans'),{includeMetadataChanges:true},s=>{updateSyncSource('loans',s.metadata.fromCache,s.metadata.hasPendingWrites);applyCloudCollection<Loan>(s,setLoans)},syncFailure),
   onSnapshot(query(collection(db,'users',user.uid,'monthlyClosures'),orderBy('period','desc')),s=>setMonthlyClosures(s.docs.map(d=>({id:d.id,...d.data()} as MonthlyClosure))),()=>undefined)]; return()=>unsubs.forEach(x=>x());},[user,syncRevision]);
  useEffect(()=>{if(!user)return;let cancelled=false;const sync=async()=>{try{const token=await user.getIdToken(),result=await fetch(`${GEFI_SERVICE_ENDPOINT}/iol/snapshot`,{headers:{Authorization:`Bearer ${token}`}});if(!result.ok)return;const payload=await result.json() as {snapshot?:IolInvestmentSnapshot};const next=payload.snapshot;if(!cancelled&&next?.provider==='iol'&&Number.isFinite(next.valuationArs)&&next.valuationArs>=0)setIolSnapshot(next)}catch{}};const onVisible=()=>{if(document.visibilityState==='visible')void sync()};void sync();window.addEventListener('online',sync);document.addEventListener('visibilitychange',onVisible);return()=>{cancelled=true;window.removeEventListener('online',sync);document.removeEventListener('visibilitychange',onVisible)}},[user]);
  // Keep each pending version in the local cache until its write succeeds.
@@ -292,19 +309,26 @@ export default function App() {
   const uid=user.uid;
   let timeout:number|undefined;
   try{
-   const [transactions]=await Promise.race([
+   const [transactions,bankAccounts,preferences,fixedExpenses,loanRecords]=await Promise.race([
     Promise.all([
      getDocsFromServer(collection(db,'users',uid,'transactions')),
      getDocsFromServer(collection(db,'users',uid,'accounts')),
      getDocFromServer(doc(db,'users',uid,'settings','finance')),
+     getDocsFromServer(collection(db,'users',uid,'fixedExpenses')),
+     getDocsFromServer(collection(db,'users',uid,'loans')),
     ]),
     new Promise<never>((_,reject)=>{
      timeout=window.setTimeout(()=>reject(Error('La nube no respondió a tiempo. Tus cambios pendientes se conservan.')),12000);
     }),
    ]);
    if(auth.currentUser?.uid!==uid)throw Error('La sesión cambió durante la sincronización.');
-   const confirmed=transactions.docs.filter(item=>!item.metadata.hasPendingWrites&&!item.data().deletedAt).length;
-   return confirmed;
+   if(removingData.current)throw Error('Esperá a que termine el borrado.');
+   applyCloudTransactions(transactions);
+   applyCloudCollection<Account>(bankAccounts,setAccounts);
+   applyCloudCollection<FixedExpense>(fixedExpenses,setFixed);
+   applyCloudCollection<Loan>(loanRecords,setLoans);
+   applyCloudSettings(preferences);
+   return transactions.docs.filter(item=>!item.metadata.hasPendingWrites&&!item.data().deletedAt).length;
   }finally{window.clearTimeout(timeout)}
  };
  const hasPending = txs.some(item=>item.id.startsWith('local-'));

@@ -377,8 +377,8 @@ export default function Dashboard({
       setSyncResult({
         text:
           count === 1
-            ? "La nube confirmó 1 movimiento."
-            : `La nube confirmó ${count} movimientos.`,
+            ? "Datos actualizados. Hay 1 movimiento confirmado en la nube."
+            : `Datos actualizados. Hay ${count} movimientos confirmados en la nube.`,
         error: false,
       });
     } catch (error) {
