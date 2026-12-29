@@ -1302,6 +1302,10 @@ export default function Dashboard({
           email={profileEmail}
           close={() => setProfileOpen(false)}
           execute={onProfileAction}
+          openClassic={() => {
+            setProfileOpen(false);
+            classic();
+          }}
         />
       )}
       {trashTarget && (

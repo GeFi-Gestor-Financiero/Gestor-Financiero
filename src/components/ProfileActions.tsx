@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Download, Trash2, UserRoundX, X } from "lucide-react";
+import { Download, LayoutTemplate, Trash2, UserRoundX, X } from "lucide-react";
 import { writeMessage } from "../lib/writeErrors";
 
 export type ProfileAction = "backup" | "reset" | "delete";
@@ -32,11 +32,13 @@ export default function ProfileActions({
   name,
   email,
   close,
+  openClassic,
   execute,
 }: {
   name: string;
   email?: string;
   close: () => void;
+  openClassic: () => void;
   execute: (action: ProfileAction) => Promise<void>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -127,6 +129,9 @@ export default function ProfileActions({
             )}
           </p>
           <div className="profile-options">
+            <button type="button" onClick={openClassic}>
+              <LayoutTemplate /> Volver al diseño clásico
+            </button>
             {(Object.keys(actions) as ProfileAction[]).map((key) => {
               const { icon: Icon, label } = actions[key];
               return (
