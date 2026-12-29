@@ -13,6 +13,7 @@ import {
   Wallet,
   HandCoins,
   Pencil,
+  Trash2,
   Star,
   Plus,
   Eye,
@@ -117,6 +118,7 @@ type Props = {
     a: Pick<Account, "nombre" | "tipo" | "saldoInicial">,
     makePrimary?: boolean,
   ) => Promise<void>;
+  onDeleteTransaction: (id: string) => Promise<void>;
   onEditTransaction: (transaction: Transaction) => Promise<void>;
   register: (t: Omit<Transaction, "id" | "createdAt" | "uid">) => Promise<void>;
 };
@@ -149,6 +151,7 @@ export default function Dashboard({
   editAccount,
   register,
   onEditTransaction,
+  onDeleteTransaction,
 }: Props) {
   const names = useAccountNames(ownerId, cloudAccounts, editAccount);
   const { accounts } = names;
@@ -365,6 +368,29 @@ export default function Dashboard({
       hint: label,
     },
   ];
+  const [trashTarget, setTrashTarget] = useState<Transaction | null>(null);
+  const [trashError, setTrashError] = useState("");
+  async function trashMovement(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!trashTarget || busy) return;
+    B(true);
+    setTrashError("");
+    try {
+      await onDeleteTransaction(trashTarget.id);
+      setTrashTarget(null);
+      S("Movimiento enviado a la papelera");
+      window.setTimeout(() => S(""), 3500);
+    } catch (error) {
+      setTrashError(
+        writeMessage(
+          error,
+          "No se pudo enviar a la papelera. Volvé a intentar.",
+        ),
+      );
+    } finally {
+      B(false);
+    }
+  }
   const [movement, setMovement] = useState<Transaction | null>(null);
   const [movementError, setMovementError] = useState("");
   const [failedPhoto, setFailedPhoto] = useState<string | null>(null);
@@ -1189,6 +1215,19 @@ export default function Dashboard({
                         <Pencil />
                       </button>
                     )}
+                    {page === 1 && t.categoria !== "Prestamo" && (
+                      <button
+                        type="button"
+                        className="movement-edit movement-trash"
+                        aria-label={"Eliminar movimiento " + (t.motivo || c)}
+                        onClick={() => {
+                          setTrashError("");
+                          setTrashTarget(t);
+                        }}
+                      >
+                        <Trash2 />
+                      </button>
+                    )}
                   </div>
                 );
               })}
@@ -1247,6 +1286,51 @@ export default function Dashboard({
           close={() => setProfileOpen(false)}
           execute={onProfileAction}
         />
+      )}
+      {trashTarget && (
+        <div className="overlay">
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-label="Eliminar movimiento"
+            onSubmit={trashMovement}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && !busy) setTrashTarget(null);
+            }}
+          >
+            <div className="flex">
+              <h4>Eliminar movimiento</h4>
+              <button
+                type="button"
+                aria-label="Cerrar"
+                disabled={busy}
+                onClick={() => setTrashTarget(null)}
+              >
+                <X />
+              </button>
+            </div>
+            <p>
+              Se enviará{" "}
+              <strong>{trashTarget.motivo || trashTarget.categoria}</strong> a
+              la papelera y se recalcularán los saldos. Podés restaurarlo desde
+              Ajustes → Papelera durante 30 días.
+            </p>
+            {trashError && <p role="alert">{trashError}</p>}
+            <div className="movement-trash-actions">
+              <button
+                autoFocus
+                type="button"
+                disabled={busy}
+                onClick={() => setTrashTarget(null)}
+              >
+                Cancelar
+              </button>
+              <button type="submit" className="profile-danger" disabled={busy}>
+                {busy ? "Eliminando…" : "Enviar a la papelera"}
+              </button>
+            </div>
+          </form>
+        </div>
       )}
       {movement && (
         <div className="overlay">

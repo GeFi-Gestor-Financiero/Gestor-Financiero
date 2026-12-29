@@ -17,6 +17,7 @@ export interface Transaction {
   uid: string;
   deletedAt?: number;
   accountDelta?: number;
+  accountDeltaBeforeTrash?: number;
   balanceOrigin?: 'baseline' | 'new';
   balanceTarget?: number;
   repaymentAllocations?: { loanId: string; monto: number }[];

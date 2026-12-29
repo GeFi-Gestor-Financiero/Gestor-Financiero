@@ -961,3 +961,7 @@
 .gfpanel .profile-dialog p { overflow-wrap: anywhere; }
 .gfpanel .sync-result { flex-basis: 100%; color: var(--mut); font-size: 13px; }
 .gfpanel .sync-result-error { color: var(--fg); }
+.gfpanel .row .movement-trash { color: #f77b92; }
+.gfpanel.light .row .movement-trash { color: #b52540; }
+.gfpanel .movement-trash-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.gfpanel .movement-trash-actions button { padding: 10px 12px; }
