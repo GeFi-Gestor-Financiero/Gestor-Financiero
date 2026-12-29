@@ -70,6 +70,7 @@ const cash = (n: number) =>
   }).format(n);
 type Props = {
   loans: Loan[];
+  onDeleteLoan: (loan: Loan) => Promise<void>;
   submitLoan: (action: LoanAction) => Promise<void>;
   ownerId: string;
   investments: { name: string; value: number }[];
@@ -125,6 +126,7 @@ type Props = {
 export default function Dashboard({
   ownerId,
   loans,
+  onDeleteLoan,
   submitLoan,
   investments,
   settings,
@@ -197,7 +199,7 @@ export default function Dashboard({
   const shown = history.filter(
     (t) =>
       (!account || [t.cuentaOrigen, t.cuentaDestino].includes(account)) &&
-      [t.motivo, t.categoria, t.categoriaDetalle]
+      [t.motivo, t.categoria, t.categoriaDetalle, t.userCategory]
         .join(" ")
         .toLowerCase()
         .includes(q.toLowerCase()),
@@ -441,11 +443,13 @@ export default function Dashboard({
     </b>
   );
 
-  const editable = (t: Transaction) =>
-    (t.categoria !== "Prestamo" || !!repaymentPerson(t)) &&
-    t.balanceTarget === undefined &&
-    t.categoriaDetalle !== "Corrección de saldo" &&
-    !/^Corrección de\s/i.test(t.motivo || "");
+  const hasProtectedCategory = (t: Transaction) =>
+    t.categoria === "Prestamo" ||
+    t.balanceTarget !== undefined ||
+    t.categoriaDetalle === "Corrección de saldo" ||
+    /^Corrección de\s/i.test(t.motivo || "");
+  const categoryOnly = (t: Transaction) =>
+    hasProtectedCategory(t) && !repaymentPerson(t);
   const movementType = (t: Transaction) => {
     if (t.categoria === "Ef+" || t.categoria === "Efectivo") return "Ingreso";
     if (t.categoria === "Ef-" || t.categoria === "Gasto efectivo")
@@ -456,14 +460,22 @@ export default function Dashboard({
     event.preventDefault();
     if (!movement || busy) return;
     const data = new FormData(event.currentTarget);
-    const fecha = String(data.get("date") || "");
-    const monto = Number(data.get("amount"));
+    const onlyCategory = categoryOnly(movement);
+    const fecha = onlyCategory
+      ? movement.fecha
+      : String(data.get("date") || "");
+    const monto = onlyCategory ? movement.monto : Number(data.get("amount"));
     const tipo = (
-      repaymentPerson(movement) ? "Prestamo" : String(data.get("type"))
+      onlyCategory || repaymentPerson(movement)
+        ? movement.categoria
+        : String(data.get("type"))
     ) as Transaction["categoria"];
-    const cuentaOrigen = String(data.get("from") || "");
-    const cuentaDestino =
-      tipo === "Transferencia" || repaymentPerson(movement)
+    const cuentaOrigen = onlyCategory
+      ? movement.cuentaOrigen
+      : String(data.get("from") || "");
+    const cuentaDestino = onlyCategory
+      ? movement.cuentaDestino
+      : tipo === "Transferencia" || repaymentPerson(movement)
         ? String(data.get("to") || "")
         : "";
     if (
@@ -499,8 +511,12 @@ export default function Dashboard({
         categoria,
         cuentaOrigen,
         cuentaDestino,
-        motivo: String(data.get("detail") || "").trim(),
-        categoriaDetalle: String(data.get("category") || "").trim(),
+        motivo: hasProtectedCategory(movement)
+          ? movement.motivo
+          : String(data.get("detail") || "").trim(),
+        ...(hasProtectedCategory(movement)
+          ? { userCategory: String(data.get("category") || "").trim() }
+          : { categoriaDetalle: String(data.get("category") || "").trim() }),
       });
       setMovement(null);
       period(Number(fecha.slice(5, 7)) - 1, Number(fecha.slice(0, 4)));
@@ -1153,7 +1169,7 @@ export default function Dashboard({
               )}
               {!shown.length && <p>Sin movimientos para este período.</p>}
               {shown.slice(0, page ? undefined : 5).map((t) => {
-                const c = t.categoriaDetalle || t.categoria,
+                const c = t.userCategory || t.categoriaDetalle || t.categoria,
                   bank = (id?: string) =>
                     accounts.find((a) => a.id === id)?.nombre || "Sin asignar",
                   index = [
@@ -1202,7 +1218,7 @@ export default function Dashboard({
                         {t.fecha.slice(5).split("-").reverse().join("/")}
                       </span>
                     </div>
-                    {editable(t) && (
+                    {
                       <button
                         type="button"
                         className="movement-edit"
@@ -1214,7 +1230,7 @@ export default function Dashboard({
                       >
                         <Pencil />
                       </button>
-                    )}
+                    }
                     {page === 1 && t.categoria !== "Prestamo" && (
                       <button
                         type="button"
@@ -1270,6 +1286,7 @@ export default function Dashboard({
               balances={byAccount}
               money={money}
               submit={submitLoan}
+              onDelete={onDeleteLoan}
             />
           )}
         </section>
@@ -1354,95 +1371,110 @@ export default function Dashboard({
                 <X />
               </button>
             </div>
-            {repaymentPerson(movement) ? (
-              <p>Devolución de {repaymentPerson(movement)}</p>
+            {categoryOnly(movement) ? (
+              <p>{movement.motivo || movement.categoria}</p>
             ) : (
-              <label>
-                Tipo de movimiento
-                <select name="type" defaultValue={movementType(movement)}>
-                  <option value="Gasto">Gasto</option>
-                  <option value="Ingreso">Ingreso</option>
-                  <option value="Transferencia">Transferencia</option>
-                  {["Inversion", "Desinversion", "Ahorro"].includes(
-                    movement.categoria,
-                  ) && (
-                    <option value={movement.categoria}>
-                      {movement.categoria}
-                    </option>
-                  )}
-                </select>
-              </label>
-            )}
-            <label>
-              Importe en {movement.moneda || "ARS"}
-              <input
-                name="amount"
-                type={hide ? "password" : "number"}
-                inputMode="decimal"
-                step="any"
-                autoFocus
-                required
-                defaultValue={movement.monto}
-              />
-            </label>
-            <label>
-              Fecha
-              <input
-                name="date"
-                type="date"
-                required
-                defaultValue={movement.fecha}
-              />
-            </label>
-            {!repaymentPerson(movement) && (
               <>
-                <label>
-                  Detalle
-                  <input name="detail" defaultValue={movement.motivo} />
-                </label>
-                <label>
-                  Categoría
-                  <input
-                    name="category"
-                    list="movement-categories"
-                    defaultValue={movement.categoriaDetalle}
-                  />
-                </label>
-                <datalist id="movement-categories">
-                  {settings.categorias.map((category) => (
-                    <option key={category} value={category} />
-                  ))}
-                </datalist>
-              </>
-            )}
-            {(["from", "to"] as const)
-              .filter((field) => !repaymentPerson(movement) || field === "to")
-              .map((field) => {
-                const id =
-                  field === "from"
-                    ? movement.cuentaOrigen
-                    : movement.cuentaDestino;
-                return (
-                  <label key={field}>
-                    {field === "from"
-                      ? "Cuenta de origen"
-                      : repaymentPerson(movement)
-                        ? "Cuenta de destino"
-                        : "Destino (para transferencias)"}
-                    <select name={field} defaultValue={id || ""}>
-                      <option value="">Sin asignar</option>
-                      {id && !accounts.some((account) => account.id === id) && (
-                        <option value={id}>Cuenta anterior</option>
-                      )}
-                      {accounts.map((account) => (
-                        <option key={account.id} value={account.id}>
-                          {account.nombre}
+                {repaymentPerson(movement) ? (
+                  <p>Devolución de {repaymentPerson(movement)}</p>
+                ) : (
+                  <label>
+                    Tipo de movimiento
+                    <select name="type" defaultValue={movementType(movement)}>
+                      <option value="Gasto">Gasto</option>
+                      <option value="Ingreso">Ingreso</option>
+                      <option value="Transferencia">Transferencia</option>
+                      {["Inversion", "Desinversion", "Ahorro"].includes(
+                        movement.categoria,
+                      ) && (
+                        <option value={movement.categoria}>
+                          {movement.categoria}
                         </option>
-                      ))}
+                      )}
                     </select>
                   </label>
-                );
-              })}
+                )}
+                <label>
+                  Importe en {movement.moneda || "ARS"}
+                  <input
+                    name="amount"
+                    type={hide ? "password" : "number"}
+                    inputMode="decimal"
+                    step="any"
+                    autoFocus
+                    required
+                    defaultValue={movement.monto}
+                  />
+                </label>
+                <label>
+                  Fecha
+                  <input
+                    name="date"
+                    type="date"
+                    required
+                    defaultValue={movement.fecha}
+                  />
+                </label>
+                {!repaymentPerson(movement) && (
+                  <>
+                    <label>
+                      Detalle
+                      <input name="detail" defaultValue={movement.motivo} />
+                    </label>
+                  </>
+                )}
+                {(["from", "to"] as const)
+                  .filter(
+                    (field) => !repaymentPerson(movement) || field === "to",
+                  )
+                  .map((field) => {
+                    const id =
+                      field === "from"
+                        ? movement.cuentaOrigen
+                        : movement.cuentaDestino;
+                    return (
+                      <label key={field}>
+                        {field === "from"
+                          ? "Cuenta de origen"
+                          : repaymentPerson(movement)
+                            ? "Cuenta de destino"
+                            : "Destino (para transferencias)"}
+                        <select name={field} defaultValue={id || ""}>
+                          <option value="">Sin asignar</option>
+                          {id &&
+                            !accounts.some((account) => account.id === id) && (
+                              <option value={id}>Cuenta anterior</option>
+                            )}
+                          {accounts.map((account) => (
+                            <option key={account.id} value={account.id}>
+                              {account.nombre}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    );
+                  })}
+              </>
+            )}
+            <label>
+              Categoría
+              <input
+                name="category"
+                autoFocus={categoryOnly(movement)}
+                list="movement-categories"
+                defaultValue={
+                  movement.userCategory ??
+                  (hasProtectedCategory(movement)
+                    ? ""
+                    : movement.categoriaDetalle)
+                }
+              />
+            </label>
+            <datalist id="movement-categories">
+              {settings.categorias.map((category) => (
+                <option key={category} value={category} />
+              ))}
+            </datalist>
             {movementError && <p role="alert">{movementError}</p>}
             <button className="primary" disabled={busy}>
               {busy ? "Guardando…" : "Guardar movimiento"}

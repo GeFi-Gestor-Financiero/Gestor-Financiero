@@ -173,6 +173,9 @@ export async function editRepayment(
       const pagos = [...source.loan.pagos];
       if (portions[index])
         pagos.push({
+          ...(next.userCategory !== undefined
+            ? { userCategory: next.userCategory }
+            : {}),
           fecha: next.fecha,
           monto: portions[index] / 100,
           movementId: current.id,

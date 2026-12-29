@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { HandCoins, Plus, X, ChevronDown } from "lucide-react";
+import { HandCoins, Plus, X, ChevronDown, Trash2 } from "lucide-react";
 import type { Loan, Account } from "../types";
 import {
   personKey,
@@ -17,6 +17,7 @@ export default function Loans({
   balances,
   money,
   submit,
+  onDelete,
 }: {
   hidden: boolean;
   loans: Loan[];
@@ -24,13 +25,15 @@ export default function Loans({
   primary?: string;
   balances: Map<string, number>;
   money: (n: number) => string;
+  onDelete: (loan: Loan) => Promise<void>;
   submit: (action: LoanAction) => Promise<void>;
 }) {
+  const [deleteTarget, setDeleteTarget] = useState<Loan | null>(null);
   const [form, open] = useState<{ name: string; pay?: Loan[] } | null>(null);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [amount, setAmount] = useState(""),
-    [notice, notify] = useState<{text:string; amount:number} | null>(null);
+    [notice, notify] = useState<{ text: string; amount?: number } | null>(null);
   const groups = new Map<string, Loan[]>();
   for (const l of loans) {
     const key = personKey(l.persona);
@@ -60,7 +63,12 @@ export default function Loans({
     setError("");
     if (!persona || personKey(persona) === "undefined")
       return setError("Ingresá un nombre.");
-    if (!/^\d+(?:[.,]\d{1,2})?$/.test(amount) || !Number.isFinite(monto) || monto <= 0 || (form.pay && monto > due))
+    if (
+      !/^\d+(?:[.,]\d{1,2})?$/.test(amount) ||
+      !Number.isFinite(monto) ||
+      monto <= 0 ||
+      (form.pay && monto > due)
+    )
       return setError("Revisá el importe.");
     if (!form.pay && monto > (balances.get(cuentaId) ?? 0))
       return setError("Saldo insuficiente en esa cuenta.");
@@ -78,7 +86,10 @@ export default function Loans({
         repay: form.pay,
       });
       notify({
-        text: (form.pay ? "Pago registrado" : "Préstamo registrado") + " · " + persona,
+        text:
+          (form.pay ? "Pago registrado" : "Préstamo registrado") +
+          " · " +
+          persona,
         amount: monto,
       });
       open(null);
@@ -88,6 +99,23 @@ export default function Loans({
           e,
           "No se pudo guardar. Revisá la conexión y volvé a intentar.",
         ),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function remove(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!deleteTarget || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await onDelete(deleteTarget);
+      setDeleteTarget(null);
+      notify({ text: "Préstamo borrado" });
+    } catch (error) {
+      setError(
+        writeMessage(error, "No se pudo borrar el préstamo. Volvé a intentar."),
       );
     } finally {
       setBusy(false);
@@ -108,7 +136,12 @@ export default function Loans({
       {!people.length && (
         <p>Registrá tu primer préstamo para ver cuánto te debe cada persona.</p>
       )}
-      {notice && <p role="status">{notice.text} · {money(notice.amount)}</p>}
+      {notice && (
+        <p role="status">
+          {notice.text}
+          {notice.amount !== undefined && " · " + money(notice.amount)}
+        </p>
+      )}
       {people.map((group) => {
         const name = group[0].persona,
           total = outstanding(group);
@@ -157,6 +190,17 @@ export default function Loans({
                   <div className="debt-head">
                     <strong>{l.motivo || "Sin motivo"}</strong>
                     <b>{money(l.monto)}</b>
+                    <button
+                      type="button"
+                      className="link movement-trash"
+                      aria-label={"Borrar préstamo " + (l.motivo || l.persona)}
+                      onClick={() => {
+                        setError("");
+                        setDeleteTarget(l);
+                      }}
+                    >
+                      <Trash2 />
+                    </button>
                   </div>
                   <span>
                     {l.fecha.split("-").reverse().join("/")} ·{" "}
@@ -189,6 +233,40 @@ export default function Loans({
           </details>
         );
       })}
+      {deleteTarget && (
+        <div className="overlay">
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-label="Borrar préstamo"
+            onSubmit={remove}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && !busy) setDeleteTarget(null);
+            }}
+          >
+            <h4>Borrar préstamo</h4>
+            <p>
+              Se eliminará el préstamo de {deleteTarget.persona}, su movimiento
+              y la parte de cada devolución que le corresponde. GeFi recalculará
+              la deuda y los saldos. Esta acción es definitiva.
+            </p>
+            {error && <p role="alert">{error}</p>}
+            <div className="movement-trash-actions">
+              <button
+                type="button"
+                autoFocus
+                disabled={busy}
+                onClick={() => setDeleteTarget(null)}
+              >
+                Cancelar
+              </button>
+              <button type="submit" className="profile-danger" disabled={busy}>
+                {busy ? "Borrando…" : "Borrar préstamo"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
       {form && (
         <div className="overlay">
           <form
