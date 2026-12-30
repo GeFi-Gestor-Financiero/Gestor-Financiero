@@ -79,7 +79,13 @@ export function availableBalances(
   const raw = balances(accounts, rows);
   const byAccount = new Map<string, number>();
   const ordered = [...accounts].sort(
-    (a, b) => (a.createdAt || 0) - (b.createdAt || 0),
+    (a, b) => {
+      const age = (a.createdAt || 0) - (b.createdAt || 0);
+      if (age) return age;
+      // Older accounts can lack a creation date. Firestore and local caches
+      // may return them in different orders, so use their stable identifiers.
+      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    },
   );
   function distribute(cash: boolean, total: number) {
     const [primary, ...others] = ordered.filter(

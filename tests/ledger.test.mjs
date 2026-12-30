@@ -64,3 +64,14 @@ test('una cuenta nueva en cero conserva el saldo previo separado y admite ingres
  const income={categoria:'Ingreso',cuentaOrigen:a.id,monto:20}
  assert.equal(availableBalances([a],[income],{accounts:170,cash:0}).byAccount.get(a.id),20)
 })
+
+test('PC y móvil asignan el saldo histórico igual aunque reciban las cuentas antiguas en orden distinto',()=>{
+ const lemon={id:'a-lemon',nombre:'Lemon',tipo:'Billetera',saldoInicial:900}
+ const mp={id:'b-mp',nombre:'Mercado Pago',tipo:'Billetera',saldoInicial:200}
+ const summary={accounts:700,cash:0}
+ const pc=availableBalances([lemon,mp],[],summary)
+ const mobile=availableBalances([mp,lemon],[],summary)
+ assert.equal(pc.byAccount.get(mp.id),200)
+ assert.equal(mobile.byAccount.get(mp.id),200)
+ assert.deepEqual([...mobile.byAccount],[...pc.byAccount])
+})
