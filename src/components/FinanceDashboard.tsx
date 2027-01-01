@@ -170,7 +170,9 @@ export default function Dashboard({
         ? "wealth"
         : "",
     ),
-    [kind, K] = useState<"Gasto" | "Ingreso" | "Transferencia">("Gasto"),
+    [kind, K] = useState<"Gasto" | "Ingreso" | "Transferencia" | "Inversion">(
+      "Gasto",
+    ),
     [q, Q] = useState(""),
     [range, T] = useState(1),
     [toast, S] = useState(""),
@@ -620,6 +622,7 @@ export default function Dashboard({
         const from = get("from"),
           to = get("to"),
           transfer = kind === "Transferencia",
+          investing = kind === "Inversion",
           fecha = get("date");
         if (
           transfer &&
@@ -634,10 +637,16 @@ export default function Dashboard({
           throw Error("Saldo insuficiente en la cuenta de origen.");
         const cashAccount =
           accounts.find((a) => a.id === from)?.tipo === "Efectivo";
+        if (investing && (!accounts.some((a) => a.id === from) || cashAccount))
+          throw Error(
+            "Elegí un banco o billetera como origen de la inversión.",
+          );
+        if (investing && cents(amount) > cents(byAccount.get(from) || 0))
+          throw Error("Saldo insuficiente en la cuenta de origen.");
         await register({
           fecha,
           categoria:
-            cashAccount && !transfer
+            cashAccount && !transfer && !investing
               ? kind === "Ingreso"
                 ? "Ef+"
                 : "Ef-"
@@ -645,8 +654,21 @@ export default function Dashboard({
           monto: amount,
           moneda: "ARS",
           cotizacion: 1,
-          motivo: title || (transfer ? "Transferencia propia" : kind),
-          categoriaDetalle: transfer ? "Transacción personal" : get("category"),
+          motivo:
+            title ||
+            (transfer
+              ? "Transferencia propia"
+              : investing
+                ? "Inversión"
+                : kind),
+          categoriaDetalle: transfer
+            ? "Transacción personal"
+            : investing
+              ? "Inversión"
+              : get("category"),
+          ...(investing && get("platform")
+            ? { investmentPlatform: get("platform") }
+            : {}),
           cuentaOrigen: from || undefined,
           cuentaDestino: transfer ? to : undefined,
         });
@@ -1738,18 +1760,27 @@ export default function Dashboard({
               </>
             ) : (
               <>
-                <div className="flex">
-                  {(["Gasto", "Ingreso", "Transferencia"] as const).map((n) => (
+                <div className="flex movement-kinds">
+                  {(
+                    ["Gasto", "Ingreso", "Transferencia", "Inversion"] as const
+                  ).map((n) => (
                     <button
                       key={n}
                       type="button"
                       className={kind === n ? "selected" : ""}
                       onClick={() => {
                         K(n);
+                        if (
+                          n === "Inversion" &&
+                          !accounts.some(
+                            (a) => a.id === source && a.tipo !== "Efectivo",
+                          )
+                        )
+                          setSource(primary?.id || bankId || "");
                         E("");
                       }}
                     >
-                      {n}
+                      {n === "Inversion" ? "Inversión" : n}
                     </button>
                   ))}
                 </div>
@@ -1788,21 +1819,35 @@ export default function Dashboard({
                     }
                   />
                 </label>
-                {kind !== "Transferencia" && (
+                {kind === "Inversion" ? (
                   <label>
-                    Categoría
-                    <select name="category">
-                      {settings.categorias.map((n) => (
-                        <option key={n}>{n}</option>
+                    Plataforma de inversión
+                    <select name="platform">
+                      <option value="">Sin plataforma</option>
+                      {settings.investmentPlatforms?.map((name) => (
+                        <option key={name}>{name}</option>
                       ))}
                     </select>
                   </label>
+                ) : (
+                  kind !== "Transferencia" && (
+                    <label>
+                      Categoría
+                      <select name="category">
+                        {settings.categorias.map((n) => (
+                          <option key={n}>{n}</option>
+                        ))}
+                      </select>
+                    </label>
+                  )
                 )}
                 <label>
-                  {kind === "Transferencia" ? "Desde" : "Cuenta"}
+                  {kind === "Transferencia" || kind === "Inversion"
+                    ? "Desde"
+                    : "Cuenta"}
                   <select
                     name="from"
-                    required={kind === "Transferencia"}
+                    required={kind === "Transferencia" || kind === "Inversion"}
                     value={source}
                     onChange={(e) => {
                       setSource(e.target.value);
@@ -1812,11 +1857,18 @@ export default function Dashboard({
                     {!bankId && kind !== "Transferencia" && (
                       <option value="">Sin cuenta</option>
                     )}
-                    {accounts.map((a) => (
-                      <option value={a.id} key={a.id}>
-                        {a.nombre}
-                      </option>
-                    ))}
+                    {kind === "Inversion" && (
+                      <option value="">Elegí una cuenta</option>
+                    )}
+                    {accounts
+                      .filter(
+                        (a) => kind !== "Inversion" || a.tipo !== "Efectivo",
+                      )
+                      .map((a) => (
+                        <option value={a.id} key={a.id}>
+                          {a.nombre}
+                        </option>
+                      ))}
                   </select>
                 </label>
                 {kind === "Transferencia" && (
@@ -1864,6 +1916,7 @@ export default function Dashboard({
                   </>
                 )}
                 {(!accounts.length ||
+                  (kind === "Inversion" && !bankId) ||
                   (kind === "Transferencia" && accounts.length < 2)) && (
                   <button
                     className="link"
@@ -1900,7 +1953,9 @@ export default function Dashboard({
                   ? "Guardar cambios"
                   : modal === "account"
                     ? "Crear cuenta"
-                    : "Registrar " + kind.toLowerCase()}
+                    : kind === "Inversion"
+                      ? "Registrar inversión"
+                      : "Registrar " + kind.toLowerCase()}
             </button>
           </form>
         </div>
